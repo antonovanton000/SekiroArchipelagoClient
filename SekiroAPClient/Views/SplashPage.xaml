@@ -50,7 +50,8 @@
             <TextBlock Text="{Binding Version}" FontFamily="{StaticResource Londrina-Black}" Style="{StaticResource FlatTextBlockStyle}"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,5"/>
         </Grid>
-        <Grid Visibility="{Binding IsError, Converter={StaticResource BoolToVisConverter}}">
+        <Grid Visibility="{Binding IsError, Converter={StaticResource BoolToVisConverter}}"
+              d:Visibility="Visible">
             <Grid.Background>
                 <ImageBrush ImageSource="{DynamicResource GrassBackgroundImage}"
             TileMode="Tile"
@@ -75,9 +76,11 @@
                 <Button Content="Close Client" Style="{StaticResource FlatButtonStylePrimaryNoArrow}" HorizontalAlignment="Center" Margin="0,40,0,0"
                     Command="{Binding CloseAppCommand}"/>
             </StackPanel>
-            <StackPanel Margin="0,80,0,0" Visibility="{Binding IsSekiroInjectorDllMissing, Converter={StaticResource BoolToVisConverter}}">
+            <StackPanel Margin="0,80,0,0"
+                        Visibility="{Binding IsSekiroInjectorDllMissing, Converter={StaticResource BoolToVisConverter}}"
+                        d:Visibility="Visible">
                 <TextBlock FontFamily="{StaticResource Londrina-Regular}" Foreground="{DynamicResource PrimaryTextBrush}"
-                    HorizontalAlignment="Center" VerticalAlignment="Top"  FontSize="20" LineHeight="40">
+                    HorizontalAlignment="Center" VerticalAlignment="Top"  FontSize="20" LineHeight="40" TextWrapping="Wrap">
                     <Run Text="❌" FontSize="24" Foreground="{StaticResource Danger}"/>
                     <Run Text=" Missing Required Library" FontSize="24"/>
                     <LineBreak/>                    
@@ -85,6 +88,8 @@
                     <LineBreak/>                    
                     Please download the latest release of Sekiro Archipelago Client from the official GitHub repository <LineBreak/> and extract all files to the client directory, making sure that <Run Text=" SekiroInjector.dll " Background="{StaticResource BlueAlpha80}"/> is present.
                     <LineBreak/>
+                    Your antivirus software may have quarantined or deleted this file. <LineBreak />Please check your antivirus quarantine and add <Run Text=" SekiroInjector.dll " Background="{StaticResource BlueAlpha80}" /> or the client directory to the exclusions list.
+                    <LineBreak />
                     Then restart Sekiro Archipelago Client.
                 </TextBlock>
                 <Button Content="Close Client" Style="{StaticResource FlatButtonStylePrimaryNoArrow}" HorizontalAlignment="Center" Margin="0,80,0,0"

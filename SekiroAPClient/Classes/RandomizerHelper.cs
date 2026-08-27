@@ -90,7 +90,7 @@ public partial class RandomizerHelper : ObservableObject
         return publishedDist;
     }
 
-    public async Task<ApRandomizationState?> RandomizeArchipelago(ArchipelagoSession session)
+    public async Task<ApRandomizationState?> RandomizeArchipelago(ArchipelagoSession session, bool keepHistory = false, bool disableEnemyRando = false)
     {
         if (IsBusy) return null;
         ErrorMessage = "";
@@ -163,6 +163,14 @@ public partial class RandomizerHelper : ObservableObject
             File.WriteAllText(Path.Combine(App.Location, "debug_locations.json"), JsonConvert.SerializeObject(locations, Formatting.Indented));
         }
 
+        if (disableEnemyRando)
+        {            
+            Options["enemy"] = false;
+            Options["bosses"] = false; 
+            Options["minibosses"] = false;
+            Options["enemies"] = false;
+            Options["headlessmove"] = false;
+        }
 
         string distDir = ResolveDistDir();
         if (!Directory.Exists(distDir))
@@ -172,10 +180,13 @@ public partial class RandomizerHelper : ObservableObject
 
         State = await Task.Factory.StartNew(() =>
         {
-            var oldLocalStoragePath = Path.Combine(App.Location, "randomizer", "localItemsStore.json");
-            if (File.Exists(oldLocalStoragePath))
+            if (!keepHistory)
             {
-                File.Delete(oldLocalStoragePath);
+                var oldLocalStoragePath = Path.Combine(App.Location, "randomizer", "localItemsStore.json");
+                if (File.Exists(oldLocalStoragePath))
+                {
+                    File.Delete(oldLocalStoragePath);
+                }
             }
 
             ApRandomizationState state = null;

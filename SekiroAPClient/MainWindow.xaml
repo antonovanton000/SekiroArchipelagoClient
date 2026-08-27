@@ -408,7 +408,7 @@
                         </Grid.RowDefinitions>
                         <TextBlock x:Name="tblNotificationMessage"
                                    Text=""
-                                   FontSize="20"
+                                   FontSize="16"
                                    TextAlignment="Center"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource PrimaryTextDarkerBrush}"

@@ -21,6 +21,9 @@ public partial class ApRandomizationState : ObservableObject
 
     [ObservableProperty]
     int deathCounter;
+
+    [ObservableProperty]
+    bool isEnemyRandomizationDisabled = false;
 }
 
 public class ApLotEntry

@@ -102,9 +102,9 @@ public partial class ConnectViewModel : MyBaseViewModel
     async Task Connect()
     {
         IsBusy = true;
-        _currentSession = ArchipelagoSessionFactory.CreateSession(ConnectModel.RoomUrl.Trim());
         try
         {
+            _currentSession = ArchipelagoSessionFactory.CreateSession(ConnectModel.RoomUrl.Trim());
             NotificationStatus = $"Connecting to {ConnectModel.RoomUrl}";
             var roomInfo = await _currentSession.ConnectAsync();
             if (roomInfo != null)
@@ -127,9 +127,13 @@ public partial class ConnectViewModel : MyBaseViewModel
                 MainWindow.NavigateTo(new RoomPage() { DataContext = new RoomViewModel(_currentSession) });
 
             }
+        }    
+        catch (UriFormatException ex)
+        {
+            MainWindow.ShowToast(new ToastInfo() { ToastType = ToastType.Error, Title = "Error", Detail = "Room address is incorrrect!" });
         }
         catch (Exception ex)
-        {
+        {            
             MainWindow.ShowToast(new ToastInfo() { ToastType = ToastType.Error, Title = "Error", Detail = "Connection failed!" });
         }
         finally

@@ -109,7 +109,10 @@ public partial class SplashViewModel : MyBaseViewModel
 
     private bool CheckSekiroExe()
     {
-        IsSekiroLocationInCorrect = !File.Exists(Path.Combine(App.Location, @"..\sekiro.exe"));        
+        IsSekiroLocationInCorrect = !File.Exists(Path.Combine(App.Location, @"..\sekiro.exe"));
+#if !DEBUG
+        IsSekiroLocationInCorrect = Path.GetFileName(App.Location) != "randomizerAP" || IsSekiroLocationInCorrect;
+#endif
         return !IsSekiroLocationInCorrect;
     }
 
@@ -158,6 +161,6 @@ public partial class SplashViewModel : MyBaseViewModel
         return true;
     }
 
-    #endregion
+#endregion
 
 }

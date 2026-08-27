@@ -194,115 +194,174 @@
                         </TabItem>
                         <TabItem Header="Options"
                                  Style="{StaticResource FlatUnderlineTabItemStyle}">
-                            <Grid Margin="0,10,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1*" />
-                                    <ColumnDefinition Width="1*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Orientation="Vertical">
-                                    <c:RandoDisplayOptionControl Text="Enemy Randomizer"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.RandomizeEnemies}" />
-                                    <c:RandoDisplayOptionControl Text="Randomize bosses"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.RandomizeBosses}"
-                                                                 Description="Enemies with boss health bars replace each other"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Randomize minibosses"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.RandomizeMiniBosses}"
-                                                                 Description="Enemies with miniboss health bars replace each other"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Randomize Headless"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.RandomizeHeadless}"
-                                                                 Description="Headless are also included in miniboss pool and randomized"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Randomize regular enemies"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.RandomizeRegularEnemies}"
-                                                                 Description="All other enemies can replace each other"
-                                                                 Margin="30,0,0,0" />
-                                    <TextBlock Text="Other Options"
-                                               Style="{StaticResource SubHeaderTextBlockBlockStyle}"
-                                               Margin="0,0,0,10"
-                                               FontSize="14" />
-                                    <c:RandoDisplayOptionControl Text="Death Link"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.DeathLink}"
-                                                                 Description="Every player in the room shares their fate"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Death Link on full death"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.DeathLinkOnFullDeath}"
-                                                                 Description="Send Death Link on a full death without resurrection"
-                                                                 Margin="30,0,0,0"
-                                                                 Visibility="{Binding State.RoomRandomizerOptions.DeathLink, Converter={StaticResource BoolToVisConverter}}" />
-                                    <c:RandoDisplayOptionControl Text="Carpsanity"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.Carpsanity}"
-                                                                 Description="Shuffle treasure carp drops with other items"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Additional Region Locks"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.AdditionalRegionLock}"
-                                                                 Description="Use extra region blockers and their related key items"
-                                                                 Margin="30,0,0,0" />
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto">
+                                <Grid Margin="0,10,0,20">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1*" />
+                                        <ColumnDefinition Width="1*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Vertical">
+                                        <c:RandoDisplayOptionControl Text="Enemy Randomizer"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.RandomizeEnemies}" />
+                                        <c:RandoDisplayOptionControl Text="Randomize bosses"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.RandomizeBosses}"
+                                                                     Description="Enemies with boss health bars replace each other"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Randomize minibosses"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.RandomizeMiniBosses}"
+                                                                     Description="Enemies with miniboss health bars replace each other"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Randomize Headless"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.RandomizeHeadless}"
+                                                                     Description="Headless are also included in miniboss pool and randomized"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Randomize regular enemies"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.RandomizeRegularEnemies}"
+                                                                     Description="All other enemies can replace each other"
+                                                                     Margin="30,0,0,0" />
+                                        <TextBlock Text="Other Options"
+                                                   Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                                                   Margin="0,0,0,10"
+                                                   FontSize="14" />
+                                        <c:RandoDisplayOptionControl Text="Death Link"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.DeathLink}"
+                                                                     Description="Every player in the room shares their fate"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Death Link on full death"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.DeathLinkOnFullDeath}"
+                                                                     Description="Send Death Link on a full death without resurrection"
+                                                                     Margin="30,0,0,0"
+                                                                     Visibility="{Binding State.RoomRandomizerOptions.DeathLink, Converter={StaticResource BoolToVisConverter}}" />
+                                        <c:RandoDisplayOptionControl Text="Carpsanity"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.Carpsanity}"
+                                                                     Description="Shuffle treasure carp drops with other items"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Additional Region Locks"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.AdditionalRegionLock}"
+                                                                     Description="Use extra region blockers and their related key items"
+                                                                     Margin="30,0,0,0" />
 
-                                    <TextBlock Style="{StaticResource SubHeaderTextBlockBlockStyle}"
-                                               Margin="50,10,0,10"
-                                               FontSize="16">
+                                        <TextBlock Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                                                   Margin="50,10,0,10"
+                                                   FontSize="16">
                                         Goal: <Run Text="{Binding State.RoomRandomizerOptions.GoalOptionText, Mode=OneWay}"
                                                    TextDecorations="Underline" />
-                                    </TextBlock>
+                                        </TextBlock>
 
-                                    <TextBlock Style="{StaticResource SubHeaderTextBlockBlockStyle}"
-                                               Margin="50,10,0,10"
-                                               FontSize="16">
+                                        <TextBlock Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                                                   Margin="50,10,0,10"
+                                                   FontSize="16">
                                         Challenge Run: <Run Text="{Binding State.RoomRandomizerOptions.PresetName, Mode=OneWay}"
                                                             TextDecorations="Underline" />
-                                    </TextBlock>
+                                        </TextBlock>
+                                        <Border Style="{StaticResource Divider}"
+                                                Margin="40,10,0,10" />
 
-                                </StackPanel>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="Progression"
-                                               Style="{StaticResource SubHeaderTextBlockBlockStyle}"
-                                               FontSize="14"
-                                               Margin="0,0,0,10" />
-                                    <c:RandoDisplayOptionControl Text="Bosses keep a similar number of total phases"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.SimilarBossPhases}"
-                                                                 Description="For instance, try to prevent any fight from being SSI + Demon of Hatred"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Endgame boss phases are considered longer than early ones"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.BalancedBossPhases}"
-                                                                 Description="Try to prevent early bosses from being seriously unfun without scaling"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="More manageable early roadblocks"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.SimpleEarlyMinibosses}"
-                                                                 Description="Try to prevent early minibosses from being seriously unfun without scaling"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Scale up/down enemy health/damage"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.ScaleEnemies}"
-                                                                 Description="Make enemies easier/harder when moved significantly earlier/later"
-                                                                 Margin="30,0,0,0" />
-                                    <TextBlock Text=""
-                                               Style="{StaticResource SubHeaderTextBlockBlockStyle}"
-                                               FontSize="14"
-                                               Margin="0,0,0,10" />
+                                        <TextBlock Text="If you encountered problems during generation or forgot to select the required preset, you can run the generation process again."
+                                                   Style="{StaticResource FlatTextBlockStyle}"
+                                                   TextWrapping="Wrap"
+                                                   Margin="50,10,0,0"
+                                                   HorizontalAlignment="Left"
+                                                   Foreground="{DynamicResource PrimaryTextBrush}" />
 
-                                    <c:RandoDisplayOptionControl Text="Remove Headless-induced slow walk"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.HeadlessSlowWalk}"
-                                                                 Description="Removes the slow movement effect applied by Headless enemies"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Shuffle Skills and Prosthetics Upgades"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.RandomSkills}"
-                                                                 Description="Shuffle all skills within every Esoteric Text"
-                                                                 Margin="30,0,0,0" />
-                                    <c:RandoDisplayOptionControl Text="Replace Esoteric Texts with direct sill drops"
-                                                                 IsChecked="{Binding State.RoomRandomizerOptions.IsSkillsAsDrops}"
-                                                                 Description="Esoteric Texts are replaced with direct skill unlocks."
-                                                                 Margin="30,0,0,0" />
+                                        <Button Style="{StaticResource FlatButtonStylePrimaryRed}"
+                                                Content="Rerandomize run"
+                                                Margin="50,20,0,0"
+                                                HorizontalAlignment="Center"
+                                                Command="{Binding ReRandomizeRunCommand}" />
 
-                                    <Button Style="{StaticResource FlatTextButtonStyleNoArrow}"
-                                            Content="Rerandomize run"
-                                            Foreground="{StaticResource Danger}"
-                                            Margin="50,20,0,0"
-                                            HorizontalAlignment="Center"
-                                            Command="{Binding ReRandomizeRunCommand}" />
 
-                                </StackPanel>
-                            </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="Progression"
+                                                   Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                                                   FontSize="14"
+                                                   Margin="0,0,0,10" />
+                                        <c:RandoDisplayOptionControl Text="Bosses keep a similar number of total phases"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.SimilarBossPhases}"
+                                                                     Description="For instance, try to prevent any fight from being SSI + Demon of Hatred"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Endgame boss phases are considered longer than early ones"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.BalancedBossPhases}"
+                                                                     Description="Try to prevent early bosses from being seriously unfun without scaling"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="More manageable early roadblocks"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.SimpleEarlyMinibosses}"
+                                                                     Description="Try to prevent early minibosses from being seriously unfun without scaling"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Scale up/down enemy health/damage"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.ScaleEnemies}"
+                                                                     Description="Make enemies easier/harder when moved significantly earlier/later"
+                                                                     Margin="30,0,0,0" />
+                                        <TextBlock Text=""
+                                                   Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                                                   FontSize="14"
+                                                   Margin="0,0,0,10" />
+
+                                        <c:RandoDisplayOptionControl Text="Remove Headless-induced slow walk"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.HeadlessSlowWalk}"
+                                                                     Description="Removes the slow movement effect applied by Headless enemies"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Shuffle Skills and Prosthetics Upgades"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.RandomSkills}"
+                                                                     Description="Shuffle all skills within every Esoteric Text"
+                                                                     Margin="30,0,0,0" />
+                                        <c:RandoDisplayOptionControl Text="Replace Esoteric Texts with direct sill drops"
+                                                                     IsChecked="{Binding State.RoomRandomizerOptions.IsSkillsAsDrops}"
+                                                                     Description="Esoteric Texts are replaced with direct skill unlocks."
+                                                                     Margin="30,0,0,0" />
+                                        <StackPanel Orientation="Vertical">
+                                            <StackPanel.Style>
+                                                <Style TargetType="StackPanel">
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding State.RoomRandomizerOptions.RandomizeEnemies}"
+                                                                           Value="False" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility"
+                                                                    Value="Collapsed" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding State.RoomRandomizerOptions.RandomizeEnemies}"
+                                                                           Value="False" />
+                                                                <Condition Binding="{Binding State.IsEnemyRandomizationDisabled}"
+                                                                           Value="True" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility"
+                                                                    Value="Visible" />
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </StackPanel.Style>
+                                            <Border Style="{StaticResource Divider}"
+                                                    Margin="40,10,0,10" />
+                                            <TextBlock Text="If you encounter enemies that prevent you from progressing, you can temporarily disable enemy randomization and re-enable it later during the same playthrough."
+                                                       Style="{StaticResource FlatTextBlockStyle}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="50,10,0,0"
+                                                       HorizontalAlignment="Left"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}" />
+                                            <Button Style="{StaticResource FlatButtonStylePrimaryRed}"
+                                                    Content="Disable Enemy Randomizer"
+                                                    Margin="50,20,0,0"
+                                                    HorizontalAlignment="Center"
+                                                    Visibility="{Binding State.IsEnemyRandomizationDisabled, Converter={StaticResource NotBoolToVisibilityConverter}}"
+                                                    Command="{Binding DisableEnemyRandomizationCommand}" />
+
+                                            <Button Style="{StaticResource FlatButtonStylePrimaryNoArrow}"
+                                                    Content="Enable Enemy Randomizer"
+                                                    Margin="50,20,0,0"
+                                                    HorizontalAlignment="Center"
+                                                    Visibility="{Binding State.IsEnemyRandomizationDisabled, Converter={StaticResource BoolToVisConverter}}"
+                                                    Command="{Binding EnableEnemyRandomizationCommand}" />
+                                        </StackPanel>
+
+                                    </StackPanel>
+                                </Grid>
+                            </ScrollViewer>
                         </TabItem>
                         <TabItem Header="Server"
                                  Style="{StaticResource FlatUnderlineTabItemStyle}">
@@ -634,13 +693,16 @@
                                        Style="{StaticResource FlatTextBlockStyle}"
                                        TextAlignment="Center"
                                        Foreground="{DynamicResource Danger}">
-                                <Run Text="Version mismatch!" FontWeight="Bold" FontSize="18"/>
+                                <Run Text="Version mismatch!"
+                                     FontWeight="Bold"
+                                     FontSize="18" />
                                 <LineBreak />
                                 <LineBreak />
                                 <Run Text="{Binding RandomizerHelper.ErrorMessage}" />
                                 <LineBreak />
                                 <LineBreak />
-                                <Run Text="Please make sure you have downloaded the latest versions of the world and the client." Foreground="{DynamicResource PrimaryTextDarkerBrush}" />
+                                <Run Text="Please make sure you have downloaded the latest versions of the world and the client."
+                                     Foreground="{DynamicResource PrimaryTextDarkerBrush}" />
                             </TextBlock>
                             <Button Content="Client Release Page"
                                     Style="{StaticResource FlatTextButtonStyleNoArrow}"

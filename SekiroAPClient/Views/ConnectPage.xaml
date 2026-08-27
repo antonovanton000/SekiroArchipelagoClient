@@ -59,7 +59,7 @@
                 <StackPanel Margin="80,20,80,0" Grid.Row="1">
                     <icnt:ValidationForm x:Name="form" Margin="0,0,0,30" ValidSubmitCommand="{Binding ConnectCommand}">
                         <icnt:ValidationForm.Items>
-                            <icnt:InputField Label="Room address" Placeholder="Archipelago room addres (archipelago.gg:12345)" Margin="0,0,0,15" Text="{Binding ConnectModel.RoomUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                            <icnt:InputField Label="Room address" Placeholder="Archipelago room address (archipelago.gg:12345)" Margin="0,0,0,15" Text="{Binding ConnectModel.RoomUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
                                 <icnt:InputField.ValidationRules>
                                     <v:RequierdRule/>
                                 </icnt:InputField.ValidationRules>

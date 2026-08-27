@@ -168,7 +168,7 @@ public partial class RoomViewModel : MyBaseViewModel
         ShowNotifications = Settings.Default.ShowNotifications;
         itemTransferLogger.Log($"SESSION START server={CurrentSession.Socket.Uri} slot={CurrentSession.ConnectionInfo.Slot} player={CurrentSession.Players.ActivePlayer.Name}");
         AddEventHandlers();
-        ResetKeyItemTracker(false,false);
+        ResetKeyItemTracker(false, false);
         IsConnectedToGame = pipeServer.IsConnected;
         await LoadApItemMappingAsync(CurrentSession);
         LogText += $"Successfully connected to {CurrentSession.Socket.Uri.Authority}\r\n";
@@ -388,9 +388,9 @@ public partial class RoomViewModel : MyBaseViewModel
     [RelayCommand]
     void ReRandomizeRun()
     {
-        MainWindow.ShowMessage("Are you sure you want to randomize again?\r\rAll current progress will be lost.", MessageNotificationType.YesNo, async () =>
+        MainWindow.ShowMessage("Are you sure you want to randomize again?", MessageNotificationType.YesNo, async () =>
         {
-            await Randomize();
+            await Randomize(keepHistory: true, disableEnemyRando: State?.IsEnemyRandomizationDisabled ?? false);
         });
     }
 
@@ -441,7 +441,49 @@ public partial class RoomViewModel : MyBaseViewModel
             FileName = "https://github.com/antonovanton000/SekiroArchipelagoClient/releases",
             UseShellExecute = true
         });
-    }    
+    }
+
+    [RelayCommand]
+    async Task DisableEnemyRandomization()
+    {
+        var res = await MainWindow.ShowYesNoMessageAsync("Are you sure you want to disable enemy randomization?\r\n\r\nYou can re-enable enemy randomization at any time.");
+        if (res)
+        {
+            await DisableEnemyRandoAsync();
+            if (State != null)
+            {
+                State.IsEnemyRandomizationDisabled = true;
+                await stateStorage.SaveAsync(State);
+            }            
+            await PushNotificationAsync(new ServerNotification()
+            {
+                IsItemNotification = false,
+                Text = "Enemy randomization disabled!"
+            });
+        }
+    }
+
+    [RelayCommand]
+    async Task EnableEnemyRandomization()
+    {
+
+        var res = await MainWindow.ShowYesNoMessageAsync("Are you sure you want to enable enemy randomization?\r\n\r\nYou can disable enemy randomization at any time.");
+        if (res)
+        {
+            await EnableEnemyRandoAsync();            
+            if (State != null)
+            {
+                State.IsEnemyRandomizationDisabled = false;
+                await stateStorage.SaveAsync(State);
+            }
+            await PushNotificationAsync(new ServerNotification()
+            {
+                IsItemNotification = false,
+                Text = "Enemy randomization enabled!"
+            });
+        }
+    }
+
     #endregion
 
     #region Hint Autocomplete
@@ -596,7 +638,7 @@ public partial class RoomViewModel : MyBaseViewModel
         {
             if (ShowNotifications)
             {
-                if (itemMessage.IsSenderTheActivePlayer || itemMessage.IsReceiverTheActivePlayer && 
+                if (itemMessage.IsSenderTheActivePlayer || itemMessage.IsReceiverTheActivePlayer &&
                     itemMessage.Parts.FirstOrDefault()?.Text.Contains("Hint", StringComparison.InvariantCultureIgnoreCase) == false)
                 {
                     await PushNotificationAsync(new ServerNotification()
@@ -609,11 +651,11 @@ public partial class RoomViewModel : MyBaseViewModel
                 }
             }
         }
-        else if(message is ChatLogMessage chatMessage)
+        else if (message is ChatLogMessage chatMessage)
         {
 
         }
-        else if(message is HintItemSendLogMessage hintMessage)
+        else if (message is HintItemSendLogMessage hintMessage)
         {
 
         }
@@ -661,7 +703,7 @@ public partial class RoomViewModel : MyBaseViewModel
                 if (IsSekiroMemoryItem(obj.GoodId))
                 {
                     pipeServer.SendSpawnItem(0x40000000 + 5400, 1);
-                    
+
                     if (Properties.Settings.Default.IsDebug)
                         itemTransferLogger.Log($"LOCAL_PICKUP extra_memory_counter good={obj.GoodId} lot={obj.LotId}");
                 }
@@ -819,13 +861,13 @@ public partial class RoomViewModel : MyBaseViewModel
         if (pipeServer.IsTcpTransport)
         {
             ShowGameActionButton = true;
-            ShowGameConnectionStatus = true;            
+            ShowGameConnectionStatus = true;
             GameConnectionStatusText = IsConnectedToGame ? "Game: Connected" : "Game: Disconnected";
             return;
         }
 
         ShowGameActionButton = !IsConnectedToGame;
-        ShowGameConnectionStatus = IsConnectedToGame;        
+        ShowGameConnectionStatus = IsConnectedToGame;
         GameConnectionStatusText = "Connected to Game";
     }
 
@@ -874,16 +916,20 @@ public partial class RoomViewModel : MyBaseViewModel
         _eventHandlersAdded = false;
     }
 
-    async Task Randomize()
+    async Task Randomize(bool keepHistory = false, bool disableEnemyRando = false)
     {
         IsRandomizing = true;
         HasErrors = false;
         HasVersionError = false;
+
         DeleteKeyItemTrackerStateForNewRoom();
-        State = await RandomizerHelper.RandomizeArchipelago(CurrentSession);
+
+        State = await RandomizerHelper.RandomizeArchipelago(CurrentSession, keepHistory, disableEnemyRando);
         if (State != null)
         {
-            ResetKeyItemTracker(State.RoomRandomizerOptions.AdditionalRegionLock, State.RoomRandomizerOptions.GoalOption != 1);
+            if (!keepHistory)
+                ResetKeyItemTracker(State.RoomRandomizerOptions.AdditionalRegionLock, State.RoomRandomizerOptions.GoalOption != 1);
+
             IsRandomizing = false;
             await Task.Delay(500);
             await PushNotificationAsync(new ServerNotification()
@@ -897,6 +943,16 @@ public partial class RoomViewModel : MyBaseViewModel
             HasErrors = true;
             HasVersionError = RandomizerHelper.HasVersionMismatch;
         }
+    }
+
+    async Task DisableEnemyRandoAsync()
+    {
+        await Randomize(keepHistory: true, disableEnemyRando: true);
+    }
+
+    async Task EnableEnemyRandoAsync()
+    {
+        await Randomize(keepHistory: true, disableEnemyRando: false);
     }
 
     void ResetKeyItemTracker(bool withApItems, bool isFullGame)
@@ -923,7 +979,7 @@ public partial class RoomViewModel : MyBaseViewModel
             if (!File.Exists(LocalItemsStorePath))
                 return;
 
-            File.Delete(LocalItemsStorePath);            
+            File.Delete(LocalItemsStorePath);
         }
         catch (Exception ex)
         {
@@ -943,7 +999,7 @@ public partial class RoomViewModel : MyBaseViewModel
                 return;
 
             File.Delete(PendingLocationChecksPath);
-            pendingLocationChecks = new PendingLocationCheckStore(PendingLocationChecksPath);           
+            pendingLocationChecks = new PendingLocationCheckStore(PendingLocationChecksPath);
         }
         catch (Exception ex)
         {
@@ -973,7 +1029,7 @@ public partial class RoomViewModel : MyBaseViewModel
         if (CurrentSession?.Socket?.Connected != true)
         {
             var pending = pendingLocationChecks.Snapshot();
-            if (pending.Count > 0)                
+            if (pending.Count > 0)
                 return;
         }
 
@@ -981,11 +1037,11 @@ public partial class RoomViewModel : MyBaseViewModel
         if (records.Count == 0)
             return;
 
-        var locationIds = records.Select(record => record.LocationId).Distinct().OrderBy(id => id).ToArray();        
+        var locationIds = records.Select(record => record.LocationId).Distinct().OrderBy(id => id).ToArray();
         try
         {
             await CurrentSession.Locations.CompleteLocationChecksAsync(locationIds);
-            pendingLocationChecks.Remove(locationIds);            
+            pendingLocationChecks.Remove(locationIds);
         }
         catch (Exception ex)
         {
@@ -1004,7 +1060,7 @@ public partial class RoomViewModel : MyBaseViewModel
             if (!File.Exists(KeyItemTrackerStatePath))
                 return;
 
-            File.Delete(KeyItemTrackerStatePath);           
+            File.Delete(KeyItemTrackerStatePath);
         }
         catch (Exception ex)
         {
@@ -1070,7 +1126,7 @@ public partial class RoomViewModel : MyBaseViewModel
 
         Directory.CreateDirectory(Path.GetDirectoryName(KeyItemTrackerStatePath)!);
         var json = System.Text.Json.JsonSerializer.Serialize(checkedGoodIds, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-        await File.WriteAllTextAsync(KeyItemTrackerStatePath, json);        
+        await File.WriteAllTextAsync(KeyItemTrackerStatePath, json);
     }
 
     static int NormalizeGoodId(int id)
@@ -1299,12 +1355,12 @@ public partial class RoomViewModel : MyBaseViewModel
     {
         if (Properties.Settings.Default.IsDebug)
             itemTransferLogger.Log($"DELIVER_TO_GAME queue fullId={fullId} good={goodId} qty={count} event={itemEventId} connected={pipeServer.IsConnected} worldLoaded={pipeServer.IsWorldLoaded}");
-        
+
         bool delivered = await pipeServer.SendSpawnItemReliableAsync(fullId, count, itemEventId, cancellationToken: cancellationToken);
-        
+
         if (Properties.Settings.Default.IsDebug)
             itemTransferLogger.Log($"DELIVER_TO_GAME ack fullId={fullId} good={goodId} qty={count} event={itemEventId} delivered={delivered}");
-        
+
         if (!delivered)
             return false;
 
