@@ -25,3 +25,5 @@ void SekiroGame_KillPlayer();
 
 bool SekiroGame_SetEnemyAiDisabled(bool disabled);
 bool SekiroGame_SetOneHitKillEnabled(bool enabled);
+
+bool IsEventFlagOn(uint32_t flagId);

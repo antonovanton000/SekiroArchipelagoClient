@@ -1,6 +1,7 @@
-﻿// Core.cpp
+// Core.cpp
 #include "pch.h"
 #include "Core.h"
+#include "DeathDetection.h"
 #include "Log.h"
 #include "SekiroGame.h"
 #include <Windows.h>
@@ -10,11 +11,17 @@
 #include "PipeConnection.h"
 #include "Utils.h"
 #include "InGameMessaging.h"
+#include "GoodsDescription.h"
+#include "MenuEventText.h"
+#include <format>
+#include <string>
 
 static bool g_Running = true;
 static bool g_HooksInitialized = false;
+static bool g_ShopHooksInitialized = false;
 bool g_IsDebug = false;
 bool g_IsFullDeathDetection = true;
+bool g_DeathFromDeathlink = false;
 
 PipeConnection g_Pipe;
 
@@ -177,7 +184,7 @@ static void HandlePipeMessage(const std::string& msg)
 
         return;
     }
-    if (JsonIsType(msg, "show_hint") || JsonIsType(msg, "show_small_hint"))
+    if (JsonIsType(msg, "show_hint") || JsonIsType(msg, "show_small_hint") || JsonIsType(msg, "show_tutorial_text"))
     {        
         InGameMessaging_HandlePipeMessage(msg);
     }
@@ -206,7 +213,65 @@ static void HandlePipeMessage(const std::string& msg)
             return;
         }
         InGameMessaging_ShowSmallHintBox_ById(static_cast<int>(msgId));
+    }   
+
+    if (JsonIsType(msg, "set_description"))
+    {
+        uint32_t goodsId = 0;
+        if (!JsonFieldToUInt(msg, "goodsId", goodsId))
+        {
+            Log("[Pipe] set_description: missing or invalid goodsId");
+            return;
+        }
+        std::string text;
+        if (!JsonFieldToString(msg, "text", text))
+            return;
+
+        std::wstring wideText = Utf8ToWide(text);
+        if (wideText.empty())
+            return;
+        
+        std::wstring body = FixHintTextFromCSharp(wideText);
+        Logf("[Pipe] set_description update goods description started");
+        UpdateGoodsDescription(goodsId, body.c_str());
+        Logf("[Pipe] set_description update goods description finished");
     }
+
+    if (JsonIsType(msg, "set_event_text"))
+    {
+        uint32_t textId = 0;
+        if (!JsonFieldToUInt(msg, "textId", textId))
+        {
+            Log("[Pipe] set_event_text: missing or invalid textId");
+            return;
+        }
+        std::string text;
+        if (!JsonFieldToString(msg, "text", text))
+            return;
+
+        std::wstring wideText = Utf8ToWide(text);
+        if (wideText.empty())
+            return;
+
+        std::wstring body = FixHintTextFromCSharp(wideText);
+        UpdateEventText(textId, body.c_str());
+    }
+
+
+    if (JsonIsType(msg, "update_hint_points"))
+    {
+        uint32_t points = 0;
+        if (!JsonFieldToUInt(msg, "points", points))
+        {
+            Log("[Pipe] update_hint_points: missing or invalid points");
+            return;
+        }
+
+        std::wstring text = L"Hint points: " + std::to_wstring(points);
+        const uint32_t ids[] = { 20090001, 20090002, 20090003, 20090004, 20090005, 20090006, 20090007, 20090008, 20090009, 20090010, 20090011, 20090012, 20090013, 20090014, 20090015, 20090016, 20090017 };
+        UpdateMenuEventTexts(ids, std::size(ids), text.c_str());
+    }
+
 }
 
 DWORD WINAPI CoreThread(LPVOID)
@@ -234,6 +299,21 @@ DWORD WINAPI CoreThread(LPVOID)
         }
     }
 
+    if (!g_ShopHooksInitialized)
+    {
+        if (ShopHooks_Initialize())
+        {
+            g_ShopHooksInitialized = true;
+            Log("[Core] ShopHooks initialized successfully");
+        }
+        else
+        {
+            Log("[Core] ShopHooks_Initialize failed");
+        }
+    }
+
+    DeathDetection_Initialize(); // Independent log-only prototype.
+
     Logf("[Core] Initialization OK");
 
     //Overlay_SetHeader("Sekiro Archipelago Client (debug)");
@@ -246,6 +326,7 @@ DWORD WINAPI CoreThread(LPVOID)
     {
         // Game logic
         SekiroGame_Update();
+        DeathDetection_Update();
 
 		// Pipe communication (reconnect, send outgoing, receive incoming)
         g_Pipe.Tick();
@@ -262,6 +343,7 @@ DWORD WINAPI CoreThread(LPVOID)
         Sleep(33); // ~30 fps for overlay
     }
 
+    DeathDetection_Shutdown();
     Overlay_Shutdown();
 
     Logf("[Core] Thread stopped");

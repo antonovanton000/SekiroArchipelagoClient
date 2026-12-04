@@ -9,7 +9,7 @@
       xmlns:icnt="clr-namespace:InjustUILibrary.Controls"
       xmlns:local="clr-namespace:SekiroAPClient.Views"
       mc:Ignorable="d"
-      d:DesignHeight="500"
+      d:DesignHeight="800"
       d:DesignWidth="900"
       x:Name="page"
       Title="AboutPage">
@@ -42,15 +42,18 @@
         <StackPanel x:Name="content"
                     Margin="20,20,20,0">
             <TextBlock Style="{StaticResource HeaderTextBlockBlockStyle}"
-                       FontSize="20"
+                       FontSize="30"
                        Text="Settings"
                        Margin="0,0,0,0" />
+            <TextBlock Text="Chain Loading"
+                       Style="{StaticResource SubHeaderTextBlockBlockStyle}" 
+                       Margin="0,30,0,10"/>
             <TextBlock TextWrapping="Wrap"
                        Style="{StaticResource FlatTextBlockStyle}"
                        Opacity="0.9"
                        FontSize="12"
                        FontWeight="Light"
-                       Margin="0,35,0,0"
+                       Margin="0,0,0,0"
                        LineHeight="18">
                 <Run>
                     SekiroInjector.dll supports chain loading. Specify the path to an additional DLL that you want to load together with the mod.
@@ -63,12 +66,42 @@
             <icnt:InputField Label="Additional DLL"
                              Placeholder="Path to additional DLL"
                              Text="{Binding AdditionalDllPath, Mode=TwoWay}" />
+            <TextBlock Text="Clear Room History" Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                       Margin="0,30,0,0"/>
+            <TextBlock TextWrapping="Wrap"
+                       Style="{StaticResource FlatTextBlockStyle}"                       
+                       Margin="0,10,0,10"
+                       Text="Deletes saved data for previously connected Archipelago rooms. You will no longer be able to resume a room using its locally stored state."
+                       LineHeight="18" />
+            <Button Content="Clear Room History"
+                    Command="{Binding ClearRoomHistoryCommand}"
+                    Style="{StaticResource FlatButtonStylePrimaryRed}"
+                    HorizontalAlignment="Left"
+                    Margin="0,0,0,0" />
+
+            <TextBlock Text="Clear Logs"
+                       Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                       Margin="0,30,0,0" />
+            <TextBlock TextWrapping="Wrap"
+                       Style="{StaticResource FlatTextBlockStyle}"
+                       Margin="0,10,0,10"
+                       Text="Deletes all client and randomizer log files. New log files will be created automatically when needed."
+                       LineHeight="18" />
+            <Button Content="Clear Logs"
+                    Command="{Binding ClearLogsCommand}"
+                    Style="{StaticResource FlatButtonStylePrimaryRed}"
+                    HorizontalAlignment="Left"
+                    Margin="0,0,0,0" />
+
+            <TextBlock Text="Debug"
+                       Style="{StaticResource SubHeaderTextBlockBlockStyle}"
+                       Margin="0,30,0,0" />
             <TextBlock TextWrapping="Wrap"
                        Style="{StaticResource FlatTextBlockStyle}"
                        Opacity="0.9"
                        FontSize="12"
                        FontWeight="Light"
-                       Margin="0,45,0,15"
+                       Margin="0,10,0,10"
                        LineHeight="18">
                 <Run>
                     After enabling Debug, debugging features will become available. Don’t be alarmed if various log files start appearing after generation — they are intended to help identify the root cause of issues more easily.

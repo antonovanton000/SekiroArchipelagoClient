@@ -8,7 +8,7 @@ namespace SekiroAPClient.ViewModels;
 
 public partial class SplashViewModel : MyBaseViewModel
 {
-    private static readonly System.Version RequiredSekiroInjectorDllVersion = new(1, 0, 0, 0);
+    private static readonly System.Version RequiredSekiroInjectorDllVersion = new(1, 1, 0, 0);
 
     #region Properties
 
@@ -110,9 +110,9 @@ public partial class SplashViewModel : MyBaseViewModel
     private bool CheckSekiroExe()
     {
         IsSekiroLocationInCorrect = !File.Exists(Path.Combine(App.Location, @"..\sekiro.exe"));
-#if !DEBUG
-        IsSekiroLocationInCorrect = Path.GetFileName(App.Location) != "randomizerAP" || IsSekiroLocationInCorrect;
-#endif
+//#if !DEBUG        
+//        File.WriteAllText("temp.txt0", $"App.Location: {App.Location}\nIsSekiroLocationInCorrect: {IsSekiroLocationInCorrect}\nFolderName = {Path.GetFileName(App.Location)}");
+//#endif
         return !IsSekiroLocationInCorrect;
     }
 

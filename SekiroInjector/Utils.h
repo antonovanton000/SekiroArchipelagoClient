@@ -29,3 +29,4 @@ bool JsonFieldToInt(const std::string& json, const char* name, int& outVal);
 bool JsonFieldToString(const std::string& json, const char* field, std::string& out);
 bool JsonFieldToBool(const std::string& json, const char* name, bool& outVal);
 std::wstring FixHintTextFromCSharp(const std::wstring& raw);
+std::wstring Utf8ToWide(const std::string& s);

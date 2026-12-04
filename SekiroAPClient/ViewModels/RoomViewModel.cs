@@ -1,9 +1,10 @@
-﻿using Archipelago.MultiClient.Net;
+using Archipelago.MultiClient.Net;
 using Archipelago.MultiClient.Net.BounceFeatures.DeathLink;
 using Archipelago.MultiClient.Net.Enums;
 using Archipelago.MultiClient.Net.Helpers;
 using Archipelago.MultiClient.Net.MessageLog.Messages;
 using Archipelago.MultiClient.Net.Models;
+using Archipelago.MultiClient.Net.Packets;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Newtonsoft.Json;
@@ -24,26 +25,13 @@ namespace SekiroAPClient.ViewModels;
 public partial class RoomViewModel : MyBaseViewModel
 {
     #region Constructors
-    public RoomViewModel()
-    {
-        CurrentSession = default!;
-        RandomizerHelper = new();
-        pipeServer = App.PipeServer;
-        stateStorage = new StateStorage<ApRandomizationState>(Path.Combine(App.Location, "ap_randomization_state.json"));
-        itemTransferLogger = new ItemTransferLogger(Path.Combine(App.Location, "ap_item_transfer_log.txt"), App.IsDeveloperMode);
-        pendingLocationChecks = new PendingLocationCheckStore(PendingLocationChecksPath);
-        hintItemNames = LoadHintItemNames();
-        UpdateGameLaunchUi();
-
-    }
-
-    public RoomViewModel(ArchipelagoSession session)
+    public RoomViewModel(ArchipelagoSession session, string? password = null)
     {
         CurrentSession = session;
         RandomizerHelper = new();
         pipeServer = App.PipeServer;
-        stateStorage = new StateStorage<ApRandomizationState>(Path.Combine(App.Location, "ap_randomization_state.json"));
-        itemTransferLogger = new ItemTransferLogger(Path.Combine(App.Location, "ap_item_transfer_log.txt"), App.IsDeveloperMode);
+        stateStorage = new StateStorage<ApRandomizationState>(StatePath);
+        itemTransferLogger = new ItemTransferLogger(Path.Combine(App.Location, $"activerooms\\{session.RoomState.Seed}_{session.Players.ActivePlayer.Slot}_item_transfer_log.txt"), App.IsDeveloperMode);
         pendingLocationChecks = new PendingLocationCheckStore(PendingLocationChecksPath);
         hintItemNames = LoadHintItemNames();
         UpdateGameLaunchUi();
@@ -60,9 +48,6 @@ public partial class RoomViewModel : MyBaseViewModel
 
     [ObservableProperty]
     KeyItemTracker keyItemTracker = new();
-
-    [ObservableProperty]
-    string logText = "";
 
     [ObservableProperty]
     string serverCommand = "";
@@ -115,7 +100,6 @@ public partial class RoomViewModel : MyBaseViewModel
     Dictionary<long, int> ApIdsToItemIds = new();
 
     DeathLinkService? deathLinkService;
-
     private CancellationTokenSource? _reconnectCts;
     private readonly CancellationTokenSource _receivedItemsCts = new();
     private readonly SemaphoreSlim _receivedItemsLock = new(1, 1);
@@ -136,14 +120,18 @@ public partial class RoomViewModel : MyBaseViewModel
     List<string> consoleCommands = [];
 
     int lastSentCommandIndex = 0;
-    private static string LocalItemsStorePath
-    => Path.Combine(App.Location, "randomizer\\localItemsStore.json");
 
-    private static string KeyItemTrackerStatePath
-        => Path.Combine(App.Location, "randomizer\\keyitemtracker_state.json");
+    private string StatePath
+    => Path.Combine(App.Location, $"activerooms\\{CurrentSession.RoomState.Seed}_{CurrentSession.Players.ActivePlayer.Slot}_state.json");
 
-    private static string PendingLocationChecksPath
-        => Path.Combine(App.Location, "randomizer\\pending_location_checks.json");
+    private string LocalItemsStorePath
+    => Path.Combine(App.Location, $"activerooms\\{CurrentSession.RoomState.Seed}_{CurrentSession.Players.ActivePlayer.Slot}_items_store.json");
+
+    private string KeyItemTrackerStatePath
+        => Path.Combine(App.Location, $"activerooms\\{CurrentSession.RoomState.Seed}_{CurrentSession.Players.ActivePlayer.Slot}_keyitemtracker_state.json");
+
+    private string PendingLocationChecksPath
+        => Path.Combine(App.Location, $"activerooms\\{CurrentSession.RoomState.Seed}_{CurrentSession.Players.ActivePlayer.Slot}_pending_location_checks.json");
 
     private bool IsActiveRoomViewModel => Volatile.Read(ref _activeRoomViewModelId) == _roomViewModelId;
 
@@ -155,6 +143,19 @@ public partial class RoomViewModel : MyBaseViewModel
     public string OverlayButtonText => IsExternalWindowOpened ? "Close Overlay" : "Show Overlay";
 
     public bool IsDeveloperMode => App.IsDeveloperMode;
+
+    [ObservableProperty]
+    ObservableCollection<ClientLogMessage> logMessages = [];
+
+    private string? currentRoomPassword = null;
+
+    private bool isHintRequestPending = false;
+
+    [ObservableProperty]
+    int hintPoints;
+
+    int lastDeathEpisodeId = -1;
+
     #endregion
 
     #region Appearing
@@ -171,32 +172,23 @@ public partial class RoomViewModel : MyBaseViewModel
         ResetKeyItemTracker(false, false);
         IsConnectedToGame = pipeServer.IsConnected;
         await LoadApItemMappingAsync(CurrentSession);
-        LogText += $"Successfully connected to {CurrentSession.Socket.Uri.Authority}\r\n";
+
+        LogMessages.Add(new ClientLogMessage($"Successfully connected to {CurrentSession.Socket.Uri.Authority}"));
 
         ApRandomizationState? savedState = await TryLoadExistingRandomization(CurrentSession);
-        if (savedState == null)
-        {
-            DeleteLocalItemsStoreForNewRoom();
-            DeleteKeyItemTrackerStateForNewRoom();
-            DeletePendingLocationChecksForNewRoom();
-        }
-
+        HintPoints = CurrentSession.RoomState.HintPoints;
         localItemsStore = new ReceivedItemStore(LocalItemsStorePath);
-
         if (savedState != null)
         {
             State = savedState;
             ResetKeyItemTracker(State.RoomRandomizerOptions.AdditionalRegionLock, State.RoomRandomizerOptions.GoalOption != 1);
             IsRandomizing = false;
             await LoadKeyItemTrackerStateAsync();
-            if (ShowNotifications)
+            await PushNotificationAsync(new ServerNotification()
             {
-                await PushNotificationAsync(new ServerNotification()
-                {
-                    IsItemNotification = false,
-                    Text = "Successfully connected to Server!"
-                });
-            }
+                IsItemNotification = false,
+                Text = $"Successfully connected to {CurrentSession.Socket.Uri.Authority}!"
+            });
         }
         else
         {
@@ -206,13 +198,13 @@ public partial class RoomViewModel : MyBaseViewModel
         {
             if (pipeServer.IsConnected)
             {
-                LogText += $"Successfully connected to Game!\r\n";
+                LogMessages.Add(new ClientLogMessage("Successfully connected to Game!"));
+
                 if (App.IsDeveloperMode)
                 {
                     pipeServer.ChangeDebugState(true);
                     await Task.Delay(100);
                 }
-                pipeServer.ChangeFullDeathDetection(State.RoomRandomizerOptions.DeathLinkOnFullDeath);
             }
 
             if (State.RoomRandomizerOptions.DeathLink)
@@ -264,48 +256,7 @@ public partial class RoomViewModel : MyBaseViewModel
             ServerCommand = command;
     }
 
-    public void SelectPreviousHintSuggestion()
-    {
-        if (!IsHintAutocompleteOpen || HintSuggestions.Count == 0)
-            return;
 
-        var currentIndex = SelectedHintSuggestion == null
-            ? 0
-            : HintSuggestions.IndexOf(SelectedHintSuggestion);
-
-        SelectedHintSuggestion = currentIndex <= 0
-            ? HintSuggestions[^1]
-            : HintSuggestions[currentIndex - 1];
-    }
-
-    public void SelectNextHintSuggestion()
-    {
-        if (!IsHintAutocompleteOpen || HintSuggestions.Count == 0)
-            return;
-
-        var currentIndex = SelectedHintSuggestion == null
-            ? -1
-            : HintSuggestions.IndexOf(SelectedHintSuggestion);
-
-        SelectedHintSuggestion = currentIndex >= HintSuggestions.Count - 1
-            ? HintSuggestions[0]
-            : HintSuggestions[currentIndex + 1];
-    }
-
-    public bool AcceptSelectedHintSuggestion()
-    {
-        if (!IsHintAutocompleteOpen || string.IsNullOrWhiteSpace(SelectedHintSuggestion))
-            return false;
-
-        ServerCommand = $"!hint {SelectedHintSuggestion}";
-        IsHintAutocompleteOpen = false;
-        return true;
-    }
-
-    public void CloseHintAutocomplete()
-    {
-        IsHintAutocompleteOpen = false;
-    }
 
 
     [RelayCommand]
@@ -454,7 +405,7 @@ public partial class RoomViewModel : MyBaseViewModel
             {
                 State.IsEnemyRandomizationDisabled = true;
                 await stateStorage.SaveAsync(State);
-            }            
+            }
             await PushNotificationAsync(new ServerNotification()
             {
                 IsItemNotification = false,
@@ -470,7 +421,7 @@ public partial class RoomViewModel : MyBaseViewModel
         var res = await MainWindow.ShowYesNoMessageAsync("Are you sure you want to enable enemy randomization?\r\n\r\nYou can disable enemy randomization at any time.");
         if (res)
         {
-            await EnableEnemyRandoAsync();            
+            await EnableEnemyRandoAsync();
             if (State != null)
             {
                 State.IsEnemyRandomizationDisabled = false;
@@ -493,7 +444,7 @@ public partial class RoomViewModel : MyBaseViewModel
         UpdateHintSuggestions(value);
     }
 
-    static List<string> LoadHintItemNames()
+    List<string> LoadHintItemNames()
     {
         try
         {
@@ -544,7 +495,7 @@ public partial class RoomViewModel : MyBaseViewModel
         IsHintAutocompleteOpen = HintSuggestions.Count > 0;
     }
 
-    static bool TryGetHintQuery(string command, out string query)
+    bool TryGetHintQuery(string command, out string query)
     {
         query = string.Empty;
 
@@ -565,6 +516,49 @@ public partial class RoomViewModel : MyBaseViewModel
         return true;
     }
 
+    public void SelectPreviousHintSuggestion()
+    {
+        if (!IsHintAutocompleteOpen || HintSuggestions.Count == 0)
+            return;
+
+        var currentIndex = SelectedHintSuggestion == null
+            ? 0
+            : HintSuggestions.IndexOf(SelectedHintSuggestion);
+
+        SelectedHintSuggestion = currentIndex <= 0
+            ? HintSuggestions[^1]
+            : HintSuggestions[currentIndex - 1];
+    }
+
+    public void SelectNextHintSuggestion()
+    {
+        if (!IsHintAutocompleteOpen || HintSuggestions.Count == 0)
+            return;
+
+        var currentIndex = SelectedHintSuggestion == null
+            ? -1
+            : HintSuggestions.IndexOf(SelectedHintSuggestion);
+
+        SelectedHintSuggestion = currentIndex >= HintSuggestions.Count - 1
+            ? HintSuggestions[0]
+            : HintSuggestions[currentIndex + 1];
+    }
+
+    public bool AcceptSelectedHintSuggestion()
+    {
+        if (!IsHintAutocompleteOpen || string.IsNullOrWhiteSpace(SelectedHintSuggestion))
+            return false;
+
+        ServerCommand = $"!hint {SelectedHintSuggestion}";
+        IsHintAutocompleteOpen = false;
+        return true;
+    }
+
+    public void CloseHintAutocomplete()
+    {
+        IsHintAutocompleteOpen = false;
+    }
+
     #endregion
 
     #region Event Handlers
@@ -578,7 +572,7 @@ public partial class RoomViewModel : MyBaseViewModel
         {
             IsConnectedToGame = true;
             if (Properties.Settings.Default.IsDebug)
-                LogText += $"Successfully connected to Game!\r\n";
+                AddLogMessage("Successfully connected to Game!");
 
             if (App.IsDeveloperMode)
             {
@@ -586,7 +580,6 @@ public partial class RoomViewModel : MyBaseViewModel
                 pipeServer.ChangeDebugState(true);
             }
             await Task.Delay(100);
-            pipeServer.ChangeFullDeathDetection(State?.RoomRandomizerOptions.DeathLinkOnFullDeath ?? false);
             if (CurrentSession.Socket.Connected)
             {
                 await Task.Delay(500);
@@ -597,7 +590,7 @@ public partial class RoomViewModel : MyBaseViewModel
         {
             IsConnectedToGame = false;
             if (Properties.Settings.Default.IsDebug)
-                LogText += $"Disconnected from Game!\r\n";
+                AddLogMessage("Disconnected from Game!");
         }
     }
 
@@ -611,7 +604,7 @@ public partial class RoomViewModel : MyBaseViewModel
         if (!IsActiveRoomViewModel)
             return;
 
-        LogText += $"Connection Error. Error: {message}\r\n";
+        AddLogMessage($"Connection Error. Error: {message}");
         await PushNotificationAsync(new ServerNotification()
         {
             IsItemNotification = false,
@@ -625,35 +618,94 @@ public partial class RoomViewModel : MyBaseViewModel
         if (!IsActiveRoomViewModel)
             return;
 
-        LogText += $"Connection closed. Reason: {reason}\r\n";
+        AddLogMessage($"Connection closed. Reason: {reason}");
         await TryReconnectAgain();
+    }
+
+    private void Socket_PacketReceived(ArchipelagoPacketBase packet)
+    {
+        if (packet is RoomUpdatePacket { HintPoints: int points })
+        {
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                HintPoints = points;
+            });
+        }
     }
 
     private async void MessageLog_OnMessageReceived(Archipelago.MultiClient.Net.MessageLog.Messages.LogMessage message)
     {
         if (!IsActiveRoomViewModel)
             return;
+
+        await App.Current.Dispatcher.InvokeAsync(() => AddLogMessage(new ClientLogMessage(message)));
+
         var type = message.GetType().ToString();
+
         if (message is ItemSendLogMessage itemMessage)
         {
-            if (ShowNotifications)
+            if (message is HintItemSendLogMessage)
             {
-                if (itemMessage.IsSenderTheActivePlayer || itemMessage.IsReceiverTheActivePlayer &&
-                    itemMessage.Parts.FirstOrDefault()?.Text.Contains("Hint", StringComparison.InvariantCultureIgnoreCase) == false)
+                if (isHintRequestPending)
                 {
-                    await PushNotificationAsync(new ServerNotification()
+                    isHintRequestPending = false;
+
+                    if (itemMessage.IsRelatedToActivePlayer)
                     {
-                        Player = itemMessage.Sender.Name,
-                        Item = itemMessage.Item.ItemName,
-                        Location = itemMessage.Item.LocationName,
-                        IsItemNotification = true
-                    });
+                        var worldPart = itemMessage.Parts.ElementAtOrDefault(7)?.Text ?? "(unknown)";
+                        var locationPart = itemMessage.Parts.ElementAtOrDefault(5)?.Text ?? "(unknown)";
+                        var apId = itemMessage.Item.ItemId;
+                        var gameItemFullId = ApIdsToItemIds.ContainsKey(apId) ? ApIdsToItemIds[apId] : -1;
+                        if (gameItemFullId != -1)
+                        {
+                            var goodId = gameItemFullId & 0x0FFFFFFF;
+                            var hintMessage = $"World: {worldPart}\n\nLocation:\n{locationPart}";
+                            if (Properties.Settings.Default.IsDebug)
+                            {
+                                await File.AppendAllTextAsync("hint_log.txt", $"[MessageLog_OnMessageReceived][BEFORE_SEND_TO_PIPE] Timestamp: {DateTime.Now} GoodId: {goodId}, World: {worldPart}, Location: {locationPart}\n");
+                            }
+                            await pipeServer.SendHintRespond(goodId, hintMessage, true);
+
+                            if (Properties.Settings.Default.IsDebug)
+                            {
+                                await File.AppendAllTextAsync("hint_log.txt", $"[MessageLog_OnMessageReceived][AFTER_SEND_TO_PIPE] Timestamp: {DateTime.Now} GoodId: {goodId}, World: {worldPart}, Location: {locationPart}\n");
+                            }
+                        }
+                    }
                 }
             }
+
+            if ((itemMessage.IsSenderTheActivePlayer || itemMessage.IsReceiverTheActivePlayer) &&
+                itemMessage.Parts.FirstOrDefault()?.Text.Contains("Hint", StringComparison.InvariantCultureIgnoreCase) == false)
+            {
+                var itemPart = itemMessage.Parts.FirstOrDefault(i => i.Text.Equals(itemMessage.Item.ItemName, StringComparison.InvariantCultureIgnoreCase));
+                var colorBrushName = itemPart?.GetColor<string>(ArchipelagoPalleteCreator.ArchipelagoPallet);
+                await PushNotificationAsync(new ServerNotification()
+                {
+                    Player = itemMessage.Sender.Name,
+                    Item = itemMessage.Item.ItemName,
+                    ItemColor = colorBrushName,
+                    Location = itemMessage.Item.LocationName,
+                    IsItemNotification = true
+                });
+            }
+
         }
         else if (message is ChatLogMessage chatMessage)
         {
 
+        }
+        else if (message is CommandResultLogMessage commandResultMessage)
+        {
+            if (isHintRequestPending)
+            {
+                isHintRequestPending = false;
+                var respond = commandResultMessage.ToString();
+                if (respond.Contains("You can't afford the hint", StringComparison.InvariantCultureIgnoreCase))
+                {
+                    await pipeServer.SendHintRespond(0, respond, false);
+                }
+            }
         }
         else if (message is HintItemSendLogMessage hintMessage)
         {
@@ -661,16 +713,13 @@ public partial class RoomViewModel : MyBaseViewModel
         }
         else if (message is TagsChangedLogMessage logMessage)
         {
-            if (ShowNotifications)
+            await PushNotificationAsync(new ServerNotification()
             {
-                await PushNotificationAsync(new ServerNotification()
-                {
-                    Text = logMessage.ToString(),
-                    IsItemNotification = false
-                });
-            }
+                Text = logMessage.ToString(),
+                IsItemNotification = false
+            });
         }
-        LogText += message.ToString() + Environment.NewLine;
+        //LogText += message.ToString() + Environment.NewLine;
     }
 
     private async void Items_ItemReceived(ReceivedItemsHelper helper)
@@ -684,6 +733,35 @@ public partial class RoomViewModel : MyBaseViewModel
     private void Locations_CheckedLocationsUpdated(ReadOnlyCollection<long> newCheckedLocations)
     {
 
+    }
+
+    async Task SendDeathLink()
+    {
+
+        if (State != null)
+        {
+            if (State.RoomRandomizerOptions.DeathLink)
+            {
+                if (deathLinkService == null)
+                {
+                    deathLinkService = CurrentSession.CreateDeathLinkService();
+                    deathLinkService.EnableDeathLink();
+                    deathLinkService.OnDeathLinkReceived += DeathLinkService_OnDeathLinkReceived;
+                }
+                deathLinkService?.SendDeathLink(new DeathLink(CurrentSession.Players.ActivePlayer.Name, DeathLinkReasonHelper.GetRandomDeathLinkReason()));
+            }
+
+            try
+            {
+                await App.Current.Dispatcher.InvokeAsync(() => State.DeathCounter++);
+                await stateStorage.SaveAsync(State);
+            }
+            catch (Exception ex)
+            {
+                if (Properties.Settings.Default.IsDebug)
+                    AddLogMessage($"[AP] Failed to save death counter: {ex.Message}\r\n");
+            }
+        }
     }
 
     private async void PipeServer_ItemReceived(ItemRecievedArgs obj)
@@ -727,33 +805,33 @@ public partial class RoomViewModel : MyBaseViewModel
             {
                 if (Properties.Settings.Default.IsDebug)
                 {
-                    LogText += $"[AP][LOT-MAP-MISSING] No AP location for lot={obj.LotId} good={obj.GoodId} shop={obj.IsFromShop}\r\n";
                     itemTransferLogger.Log($"SEND_CHECK missing_lot_map lot={obj.LotId} good={obj.GoodId} qty={obj.Quantity} shop={obj.IsFromShop}");
                 }
             }
         }
     }
 
-    private async void PipeServer_PlayerDeath(bool isRealDeath)
+    private async void PipeServer_PlayerDeath(int episodeId, bool isFull, bool isOnPurpose)
     {
         if (!IsActiveRoomViewModel)
             return;
 
-        if (State != null)
+        if (State?.RoomRandomizerOptions.DeathLinkOnFullDeath == true)
         {
-            try
+            if (isFull)
             {
-                await App.Current.Dispatcher.InvokeAsync(() => State.DeathCounter++);
-                await stateStorage.SaveAsync(State);
-            }
-            catch (Exception ex)
-            {
-                if (Properties.Settings.Default.IsDebug)
-                    await App.Current.Dispatcher.InvokeAsync(() => LogText += $"[AP] Failed to save death counter: {ex.Message}\r\n");
+                await SendDeathLink();
             }
         }
-
-        deathLinkService?.SendDeathLink(new DeathLink(CurrentSession.Players.ActivePlayer.Name, DeathLinkReasonHelper.GetRandomDeathLinkReason()));
+        else
+        {
+            if (isFull && isOnPurpose && episodeId == lastDeathEpisodeId)
+            {
+                return;
+            }
+            lastDeathEpisodeId = episodeId;
+            await SendDeathLink();
+        }
     }
 
     private async void DeathLinkService_OnDeathLinkReceived(DeathLink deathLink)
@@ -842,14 +920,63 @@ public partial class RoomViewModel : MyBaseViewModel
 
         if (IsEndingMatchingGoal(endingType, State?.RoomRandomizerOptions.GoalOption ?? 0))
         {
-            if (Properties.Settings.Default.IsDebug)
-                LogText += $"[AP] Goal ending detected: {endingType}. Sending goal achieved.\r\n";
-
             CurrentSession.SetGoalAchieved();
             return;
         }
-        if (Properties.Settings.Default.IsDebug)
-            LogText += $"[AP] Ending detected: {endingType}, but current goal is {State?.RoomRandomizerOptions.GoalOptionText ?? "Full Game"}. Goal not sent.\r\n";
+    }
+
+    private async void PipeServer_ShopOpened(int npcShopId, bool isShopFull)
+    {
+        if (!IsActiveRoomViewModel)
+            return;
+
+        if (State != null)
+        {
+            try
+            {
+                var shopItemsLotIds = NpcShopItemsResolver.GetNpcShopItems((uint)npcShopId, isShopFull);
+                var apShopItemsIds = State?.ApLotMap.Where(i => i.IsShop && i.IsForeign && shopItemsLotIds.Contains(i.LotId)).Select(i => i.LocationId).Distinct().ToArray() ?? [];
+
+                if (apShopItemsIds.Any())
+                    await CurrentSession.Locations.ScoutLocationsAsync(HintCreationPolicy.CreateAndAnnounceOnce, apShopItemsIds);
+            }
+            catch (Exception ex)
+            {
+                if (Properties.Settings.Default.IsDebug)
+                    AddLogMessage($"[AP] Failed in shop openning: {ex.Message}\r\n");
+            }
+        }
+    }
+
+    private async void PipeServer_HintRequested(int goodId)
+    {
+        if (!IsActiveRoomViewModel)
+            return;
+
+        if (State != null)
+        {
+            try
+            {
+                isHintRequestPending = true;
+                var itemName = SekiroItemRepository.GetItemName(goodId);
+                CurrentSession.Say($"!hint {itemName}");
+                if (Properties.Settings.Default.IsDebug)
+                    await File.AppendAllTextAsync("hint_log.txt", $"[PipeServer_HintRequested][Hint Requested] Timestamp: {DateTime.Now} GoodId: {goodId}\n");
+
+                pipeServer.SendShowSmallHint($"Requesting hint...");
+            }
+            catch (Exception ex)
+            {
+                isHintRequestPending = false;
+                if (Properties.Settings.Default.IsDebug)
+                    AddLogMessage($"[AP] Failed in shop openning: {ex.Message}\r\n");
+            }
+        }
+    }
+
+    private void PipeServer_HintStarted()
+    {
+        pipeServer.SendHintPoints(CurrentSession.RoomState.HintPoints);
     }
 
     #endregion
@@ -883,11 +1010,15 @@ public partial class RoomViewModel : MyBaseViewModel
         CurrentSession.Locations.CheckedLocationsUpdated += Locations_CheckedLocationsUpdated;
         CurrentSession.Socket.SocketClosed += Socket_SocketClosed;
         CurrentSession.Socket.ErrorReceived += Socket_ErrorReceived;
+        CurrentSession.Socket.PacketReceived += Socket_PacketReceived;
         pipeServer.ItemReceived += PipeServer_ItemReceived;
         pipeServer.ConnectionChanged += PipeServer_ConnectionChanged;
         pipeServer.WorldStateChanged += PipeServer_WorldStateChanged;
         pipeServer.PlayerDeath += PipeServer_PlayerDeath;
         pipeServer.EndingDetected += PipeServer_EndingDetected;
+        pipeServer.ShopOpened += PipeServer_ShopOpened;
+        pipeServer.HintRequested += PipeServer_HintRequested;
+        pipeServer.HintStarted += PipeServer_HintStarted;
         _eventHandlersAdded = true;
     }
 
@@ -902,12 +1033,16 @@ public partial class RoomViewModel : MyBaseViewModel
         CurrentSession.Items.ItemReceived -= Items_ItemReceived;
         CurrentSession.Socket.SocketClosed -= Socket_SocketClosed;
         CurrentSession.Socket.ErrorReceived -= Socket_ErrorReceived;
+        CurrentSession.Socket.PacketReceived -= Socket_PacketReceived;
         CurrentSession.Locations.CheckedLocationsUpdated -= Locations_CheckedLocationsUpdated;
         pipeServer.ItemReceived -= PipeServer_ItemReceived;
         pipeServer.ConnectionChanged -= PipeServer_ConnectionChanged;
         pipeServer.WorldStateChanged -= PipeServer_WorldStateChanged;
         pipeServer.PlayerDeath -= PipeServer_PlayerDeath;
         pipeServer.EndingDetected -= PipeServer_EndingDetected;
+        pipeServer.ShopOpened -= PipeServer_ShopOpened;
+        pipeServer.HintRequested -= PipeServer_HintRequested;
+        pipeServer.HintStarted -= PipeServer_HintStarted;
         if (deathLinkService != null)
         {
             deathLinkService.OnDeathLinkReceived -= DeathLinkService_OnDeathLinkReceived;
@@ -922,9 +1057,9 @@ public partial class RoomViewModel : MyBaseViewModel
         HasErrors = false;
         HasVersionError = false;
 
-        DeleteKeyItemTrackerStateForNewRoom();
+        //DeleteKeyItemTrackerStateForNewRoom(); //no need to remove key item tracker state just create new for new room
 
-        State = await RandomizerHelper.RandomizeArchipelago(CurrentSession, keepHistory, disableEnemyRando);
+        State = await RandomizerHelper.RandomizeArchipelago(CurrentSession, keepHistory, disableEnemyRando, currentRoomPassword);
         if (State != null)
         {
             if (!keepHistory)
@@ -972,45 +1107,6 @@ public partial class RoomViewModel : MyBaseViewModel
         await pipeServer.SendShowSmallHintWhenWorldLoaded("Connected to Archipelago!");
     }
 
-    void DeleteLocalItemsStoreForNewRoom()
-    {
-        try
-        {
-            if (!File.Exists(LocalItemsStorePath))
-                return;
-
-            File.Delete(LocalItemsStorePath);
-        }
-        catch (Exception ex)
-        {
-            if (Properties.Settings.Default.IsDebug)
-            {
-                LogText += $"[AP] Failed to delete local item store: {ex.Message}\r\n";
-                itemTransferLogger.Log($"LOCAL_STORE delete_failed path='{LocalItemsStorePath}' error='{ex.Message}'");
-            }
-        }
-    }
-
-    void DeletePendingLocationChecksForNewRoom()
-    {
-        try
-        {
-            if (!File.Exists(PendingLocationChecksPath))
-                return;
-
-            File.Delete(PendingLocationChecksPath);
-            pendingLocationChecks = new PendingLocationCheckStore(PendingLocationChecksPath);
-        }
-        catch (Exception ex)
-        {
-            if (Properties.Settings.Default.IsDebug)
-            {
-                LogText += $"[AP] Failed to delete pending location checs: {ex.Message}\r\n";
-                itemTransferLogger.Log($"LOCATION_CHECK_QUEUE delete_failed path='{PendingLocationChecksPath}' error='{ex.Message}'");
-            }
-        }
-    }
-
     void QueuePendingLocationChecks(IReadOnlyCollection<long> locationIds, ItemRecievedArgs item)
     {
         if (locationIds.Count == 0)
@@ -1019,7 +1115,6 @@ public partial class RoomViewModel : MyBaseViewModel
         pendingLocationChecks.Add(locationIds, item.LotId, item.GoodId, item.Quantity, item.IsFromShop);
         if (Properties.Settings.Default.IsDebug)
         {
-            LogText += $"[AP] Queued location check(s): {string.Join(", ", locationIds)} lot={item.LotId} good={item.GoodId} shop={item.IsFromShop}\r\n";
             itemTransferLogger.Log($"SEND_CHECK queued locations={string.Join(",", locationIds)} lot={item.LotId} good={item.GoodId} qty={item.Quantity} shop={item.IsFromShop}");
         }
     }
@@ -1048,26 +1143,7 @@ public partial class RoomViewModel : MyBaseViewModel
             if (Properties.Settings.Default.IsDebug)
             {
                 itemTransferLogger.Log($"SEND_CHECK flush_error locations={string.Join(",", locationIds)} error={ex.Message}");
-                LogText += $"[AP] Failed to send pending location checks. They will be retried after reconnect. Error: {ex.Message}\r\n";
-            }
-        }
-    }
-
-    void DeleteKeyItemTrackerStateForNewRoom()
-    {
-        try
-        {
-            if (!File.Exists(KeyItemTrackerStatePath))
-                return;
-
-            File.Delete(KeyItemTrackerStatePath);
-        }
-        catch (Exception ex)
-        {
-            if (Properties.Settings.Default.IsDebug)
-            {
-                LogText += $"[AP] Failed to delete key item tracker state for a new room: {ex.Message}\r\n";
-                itemTransferLogger.Log($"KEY_TRACKER_STATE delete_failed path='{KeyItemTrackerStatePath}' error='{ex.Message}'");
+                AddLogMessage($"[AP] Failed to send pending location checks. They will be retried after reconnect. Error: {ex.Message}");
             }
         }
     }
@@ -1099,9 +1175,6 @@ public partial class RoomViewModel : MyBaseViewModel
 
         foreach (var goodId in checkedGoodIds)
             KeyItemTracker.CheckItem(goodId);
-
-        if (checkedGoodIds.Count > 0)
-            await SaveKeyItemTrackerStateAsync(checkedGoodIds);
     }
 
     async Task SaveKeyItemTrackerStateAsync(int goodId)
@@ -1123,8 +1196,6 @@ public partial class RoomViewModel : MyBaseViewModel
 
         State.CheckedKeyItems = checkedGoodIds;
         await stateStorage.SaveAsync(State);
-
-        Directory.CreateDirectory(Path.GetDirectoryName(KeyItemTrackerStatePath)!);
         var json = System.Text.Json.JsonSerializer.Serialize(checkedGoodIds, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
         await File.WriteAllTextAsync(KeyItemTrackerStatePath, json);
     }
@@ -1136,8 +1207,14 @@ public partial class RoomViewModel : MyBaseViewModel
 
     async Task<ApRandomizationState?> TryLoadExistingRandomization(ArchipelagoSession session)
     {
+        if (!File.Exists(Path.Combine(App.Location, "randomizer", "current_seed")))
+            return null;
 
-        var path = Path.Combine(App.Location, "ap_randomization_state.json");
+        var currentSeed = await File.ReadAllTextAsync(Path.Combine(App.Location, "randomizer", "current_seed"));
+        if (currentSeed != $"{session.RoomState.Seed}_{session.Players.ActivePlayer.Slot}")
+            return null;
+
+        var path = StatePath;
         if (!File.Exists(path))
             return null;
 
@@ -1165,11 +1242,25 @@ public partial class RoomViewModel : MyBaseViewModel
                 var userResult = await MainWindow.ShowYesNoMessageAsync("Local Room state with same seed found. \r\nDo you want to save state and connect again?");
                 if (!userResult)
                     return null;
+                else
+                {
+                    loaded.ServerAddress = session.Socket.Uri.ToString();
+                    await stateStorage.SaveAsync(loaded);
+                }
             }
             else
                 return null;
         }
         return loaded;
+    }
+
+    private void AddLogMessage(ClientLogMessage message)
+    {
+        if (LogMessages.Count > 80)
+        {
+            LogMessages.RemoveAt(0);
+        }
+        LogMessages.Add(message);
     }
 
     async Task LoadApItemMappingAsync(ArchipelagoSession session)
@@ -1195,28 +1286,30 @@ public partial class RoomViewModel : MyBaseViewModel
 
         try
         {
-            var cheatConsoleOccurrenceCursor = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
+            // Drain notifications before taking the snapshot. Items arriving afterwards
+            // remain queued for the next callback, even if this snapshot includes them.
             while (!cancellationToken.IsCancellationRequested && helper.Any())
+                helper.DequeueItem();
+
+            // The history position identifies each receipt, including identical console
+            // items, and stays the same when the server replays history on reconnect.
+            var receivedItems = helper.AllItemsReceived.ToArray();
+            for (int receivedIndex = 0; receivedIndex < receivedItems.Length && !cancellationToken.IsCancellationRequested; receivedIndex++)
             {
-                int helperIndexBeforeDequeue = helper.Index;
-                int allItemsReceivedCountBeforeDequeue = helper.AllItemsReceived?.Count() ?? -1;
-                var item = helper.DequeueItem();
+                var item = receivedItems[receivedIndex];
                 if (item.Player.Name == CurrentSession.Players.ActivePlayer.Name && CurrentSession.Locations.AllLocationsChecked.Any(i => i == item.LocationId)) continue;
 
                 var isCheatConsole = item.LocationName == "Cheat Console" || item.LocationName == "Server";
-                int? cheatConsoleReceivedIndex = null;
-                if (isCheatConsole)
-                {
-                    cheatConsoleReceivedIndex = ResolveCheatConsoleReceivedIndex(helper, item, cheatConsoleOccurrenceCursor);
-                }
-
-                var key = cheatConsoleReceivedIndex.HasValue
-                    ? ReceivedItemStore.MakeCheatConsoleKey(cheatConsoleReceivedIndex.Value, item.ItemId, item.Player.Slot)
+                var key = isCheatConsole
+                    ? ReceivedItemStore.MakeCheatConsoleKey(receivedIndex, item.ItemId, item.Player.Slot)
                     : ReceivedItemStore.MakeKey(item.ItemId, item.LocationId, item.Player.Slot);
                 var alreadyDelivered = localItemsStore.Has(key);
 
                 if (Properties.Settings.Default.IsDebug)
-                    itemTransferLogger.Log($"RECEIVE dequeued key={key} itemId={item.ItemId} item='{item.ItemName}' locationId={item.LocationId} location='{item.LocationName}' from='{item.Player.Name}' fromSlot={item.Player.Slot} cheat={isCheatConsole} storeDelivered={alreadyDelivered}");
+                    itemTransferLogger.Log($"RECEIVE history index={receivedIndex} key={key} itemId={item.ItemId} item='{item.ItemName}' locationId={item.LocationId} location='{item.LocationName}' from='{item.Player.Name}' fromSlot={item.Player.Slot} cheat={isCheatConsole} storeDelivered={alreadyDelivered}");
 
                 var gameItemFullId = ApIdsToItemIds.ContainsKey(item.ItemId) ? ApIdsToItemIds[item.ItemId] : -1;
                 if (gameItemFullId != -1)
@@ -1252,7 +1345,6 @@ public partial class RoomViewModel : MyBaseViewModel
                     {
                         if (Properties.Settings.Default.IsDebug)
                         {
-                            LogText += $"[AP] Skipped duplicate singleton item: {item.ItemName} goodId={goodId} eventId={itemEventId} from={item.Player.Name} location={item.LocationName}\r\n";
                             itemTransferLogger.Log($"RECEIVE skip_duplicate_singleton key={key} singletonKey={singletonKey} good={goodId} event={itemEventId}");
                         }
                         localItemsStore.MarkDelivered(key);
@@ -1262,7 +1354,7 @@ public partial class RoomViewModel : MyBaseViewModel
 
                     if (count > 1 && isSingleton)
                     {
-                        LogText += $"[AP] Clamped singleton item quantity to 1: {item.ItemName} goodId={goodId} originalQty={count} from={item.Player.Name} location={item.LocationName}\r\n";
+
                         itemTransferLogger.Log($"RECEIVE clamp_singleton key={key} good={goodId} originalQty={count}");
                         count = 1;
                     }
@@ -1272,7 +1364,6 @@ public partial class RoomViewModel : MyBaseViewModel
                     {
                         if (Properties.Settings.Default.IsDebug)
                         {
-                            LogText += $"[AP] Item delivery was not confirmed by the game and will be retried on reconnect: {item.ItemName} from {item.Player.Name} at {item.LocationName}\r\n";
                             itemTransferLogger.Log($"RECEIVE delivery_failed_not_stored key={key} fullId={gameItemFullId} good={goodId} qty={count} event={itemEventId}");
                         }
                         continue;
@@ -1292,7 +1383,6 @@ public partial class RoomViewModel : MyBaseViewModel
                         continue;
                     if (Properties.Settings.Default.IsDebug)
                     {
-                        LogText += $"[AP][ITEM-MAP-MISSING] Cannot deliver AP Item ID {item.ItemId} ({item.ItemName}) from {item.Player.Name} at {item.LocationName}. Leaving it pending.\r\n";
                         itemTransferLogger.Log($"RECEIVE map_missing key={key} itemId={item.ItemId} item='{item.ItemName}' locationId={item.LocationId} location='{item.LocationName}' from='{item.Player.Name}'");
                     }
                 }
@@ -1304,51 +1394,6 @@ public partial class RoomViewModel : MyBaseViewModel
         {
             _receivedItemsLock.Release();
         }
-    }
-
-    private static int? ResolveCheatConsoleReceivedIndex(
-        IReceivedItemsHelper helper,
-        ItemInfo item,
-        Dictionary<string, int> occurrenceCursor)
-    {
-        var matchKey = MakeCheatConsoleOccurrenceKey(item);
-        occurrenceCursor.TryGetValue(matchKey, out int occurrence);
-        occurrenceCursor[matchKey] = occurrence + 1;
-
-        var allItems = helper.AllItemsReceived;
-        if (allItems == null)
-            return null;
-
-        int matchingOccurrence = 0;
-        int index = 0;
-        foreach (var receivedItem in allItems)
-        {
-            if (IsSameCheatConsoleReceivedItem(receivedItem, item))
-            {
-                if (matchingOccurrence == occurrence)
-                    return index;
-
-                matchingOccurrence++;
-            }
-
-            index++;
-        }
-
-        return null;
-    }
-
-    private static string MakeCheatConsoleOccurrenceKey(ItemInfo item)
-    {
-        return $"{item.ItemId}:{item.LocationId}:{item.Player.Slot}:{item.ItemName}:{item.LocationName}";
-    }
-
-    private static bool IsSameCheatConsoleReceivedItem(ItemInfo left, ItemInfo right)
-    {
-        return left.ItemId == right.ItemId
-            && left.LocationId == right.LocationId
-            && left.Player.Slot == right.Player.Slot
-            && string.Equals(left.ItemName, right.ItemName, StringComparison.Ordinal)
-            && string.Equals(left.LocationName, right.LocationName, StringComparison.Ordinal);
     }
 
     private async Task<bool> SendTrackedItemToGameAsync(int fullId, int goodId, int count, int itemEventId, CancellationToken cancellationToken)
@@ -1411,7 +1456,7 @@ public partial class RoomViewModel : MyBaseViewModel
         {
             try
             {
-                LogText += "Trying to reconnect...";
+                AddLogMessage("Trying to reconnect...");
                 var newSession = ArchipelagoSessionFactory.CreateSession(Settings.Default.RoomUrl);
 
                 var roomInfo = await newSession.ConnectAsync();
@@ -1428,14 +1473,10 @@ public partial class RoomViewModel : MyBaseViewModel
                             _receivedItemProcessingReady = false;
                             RemoveEventHandlers();
                             CurrentSession = newSession;
+
+                            HintPoints = CurrentSession.RoomState.HintPoints;
                             await LoadApItemMappingAsync(CurrentSession);
                             AddEventHandlers();
-                            if (State?.RoomRandomizerOptions.DeathLink == true)
-                            {
-                                deathLinkService = CurrentSession.CreateDeathLinkService();
-                                deathLinkService.EnableDeathLink();
-                                deathLinkService.OnDeathLinkReceived += DeathLinkService_OnDeathLinkReceived;
-                            }
                             await ShowConnectedToArchipelagoHintAsync(force: true);
                             _receivedItemProcessingReady = true;
                             if (CurrentSession.Items.Any())
@@ -1443,6 +1484,17 @@ public partial class RoomViewModel : MyBaseViewModel
                                 await RecieveItems(CurrentSession.Items, _receivedItemsCts.Token);
                             }
                             await FlushPendingLocationChecksAsync();
+                            if (State != null)
+                            {
+                                if (State.RoomRandomizerOptions.DeathLink == true)
+                                {
+                                    deathLinkService = CurrentSession.CreateDeathLinkService();
+                                    deathLinkService.EnableDeathLink();
+                                    deathLinkService.OnDeathLinkReceived += DeathLinkService_OnDeathLinkReceived;
+                                }
+                                ResetKeyItemTracker(State.RoomRandomizerOptions.AdditionalRegionLock, State.RoomRandomizerOptions.GoalOption != 1);                            
+                                await LoadKeyItemTrackerStateAsync();
+                            }
                         });
                         break;
                     }
@@ -1450,7 +1502,7 @@ public partial class RoomViewModel : MyBaseViewModel
             }
             catch (Exception ex)
             {
-                LogText += $"[AP] Reconnect exception: {ex.Message}";
+                AddLogMessage($"[AP] Reconnect exception: {ex.Message}");
             }
 
             try
@@ -1468,6 +1520,8 @@ public partial class RoomViewModel : MyBaseViewModel
 
     async Task PushNotificationAsync(ServerNotification notification, int lifetimeMs = 3000)
     {
+        if (!ShowNotifications) return;
+
         App.Current.Dispatcher.Invoke(() =>
         {
             Notifications.Insert(0, notification);
@@ -1487,10 +1541,7 @@ public partial class RoomViewModel : MyBaseViewModel
         return goodId >= 5200 && goodId <= 5213;
     }
 
-    private static bool IsMechanicalBarrelItem(int goodId)
-    {
-        return goodId == 2910;
-    }
+    private static bool IsMechanicalBarrelItem(int goodId) => goodId == 2910;
 
     private static bool IsEndingMatchingGoal(string endingType, int goalOption)
     {
@@ -1501,6 +1552,7 @@ public partial class RoomViewModel : MyBaseViewModel
         };
     }
 
+    void AddLogMessage(string message) => App.Current.Dispatcher.Invoke(() => AddLogMessage(new ClientLogMessage(message)));
 
     #endregion
 

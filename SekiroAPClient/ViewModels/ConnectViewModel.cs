@@ -11,6 +11,9 @@ using System.Diagnostics;
 using System.Drawing.Printing;
 using System.IO;
 using System.Net.Http;
+using YamlDotNet.Serialization;
+using static RandomizerCommon.EnemyAnnotations;
+using Settings = SekiroAPClient.Properties.Settings;
 
 namespace SekiroAPClient.ViewModels;
 
@@ -27,6 +30,7 @@ public partial class ConnectViewModel : MyBaseViewModel
             Password = Settings.Default.Password
         };
         ConnectModel.PropertyChanged += ConnectModel_PropertyChanged;
+        this.PropertyChanged += ConnectViewModel_PropertyChanged;
     }
     #endregion
 
@@ -51,6 +55,22 @@ public partial class ConnectViewModel : MyBaseViewModel
     [ObservableProperty]
     string version = "";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOopsAll))]
+    string selectedPreset = "";
+
+    [ObservableProperty]
+    string selectedEnemy = "";
+
+    [ObservableProperty]
+    List<string> presets = [];
+
+    [ObservableProperty]
+    List<string> enemiesList = [];
+
+    public bool IsOopsAll => SelectedPreset == "Oops All";
+
+
     #endregion
 
     #region Appearring
@@ -60,12 +80,16 @@ public partial class ConnectViewModel : MyBaseViewModel
     {
         Version = App.AppVersion;
         MainWindow.ShowTopButtons();
+        Presets = GetPresetNames();
+        EnemiesList = GetEnemiesNames();
+        SelectedPreset = string.IsNullOrEmpty(Properties.Settings.Default.SelectedPreset) ? "None" : Properties.Settings.Default.SelectedPreset;
+        SelectedEnemy = Properties.Settings.Default.SelectedEnemy;
+
 
         if (App.PipeServer.IsTcpTransport)
         {
             ShowSteamOptionsButton = true;                        
         }
-
         await CheckForUpdate();
     }
 
@@ -114,7 +138,7 @@ public partial class ConnectViewModel : MyBaseViewModel
                     MainWindow.ShowToast(new ToastInfo() { ToastType = ToastType.Error, Title = "Error", Detail = "Room dose not have Sekiro Game!" });
                     return;
                 }
-                NotificationStatus = $"Try to login as {ConnectModel.PlayerName}";
+                NotificationStatus = $"Try to login as {ConnectModel.PlayerName}";                
                 var loginResult = await _currentSession.LoginAsync(ConnectModel.GameName, ConnectModel.PlayerName, ItemsHandlingFlags.IncludeOwnItems | ItemsHandlingFlags.IncludeStartingInventory, password: ConnectModel.Password);
                 if (!loginResult.Successful)
                 {                    
@@ -124,7 +148,8 @@ public partial class ConnectViewModel : MyBaseViewModel
                 App.SetActiveSession(_currentSession);
                 SaveSettings();
                 ConnectModel.PropertyChanged -= ConnectModel_PropertyChanged;
-                MainWindow.NavigateTo(new RoomPage() { DataContext = new RoomViewModel(_currentSession) });
+                this.PropertyChanged -= ConnectViewModel_PropertyChanged;
+                MainWindow.NavigateTo(new RoomPage() { DataContext = new RoomViewModel(_currentSession, ConnectModel.Password) });
 
             }
         }    
@@ -191,11 +216,13 @@ public partial class ConnectViewModel : MyBaseViewModel
 
     #region Methods
 
-    void SaveSettings()
+    public void SaveSettings()
     {
         Settings.Default.RoomUrl = ConnectModel.RoomUrl;
         Settings.Default.PlayerName = ConnectModel.PlayerName;
         Settings.Default.Password = ConnectModel.Password;
+        Settings.Default.SelectedPreset = SelectedPreset == "None" ? "" : SelectedPreset;
+        Settings.Default.SelectedEnemy = SelectedPreset == "Oops All" ? SelectedEnemy : "";
         Settings.Default.Save();
     }
 
@@ -211,6 +238,61 @@ public partial class ConnectViewModel : MyBaseViewModel
             Settings.Default.Password = ConnectModel.Password;
 
         Settings.Default.Save();
+    }
+
+    private void ConnectViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SelectedPreset))
+            Settings.Default.SelectedPreset = SelectedPreset;
+
+        if (e.PropertyName == nameof(SelectedEnemy))
+            Settings.Default.SelectedEnemy = SelectedEnemy;
+
+        Settings.Default.Save();
+    }
+
+    public List<string> GetPresetNames()
+    {
+        List<string> ret = new List<string>();
+        if (Directory.Exists("presets"))
+        {
+            ret = Directory.GetFiles("presets", "*.txt").Select(p => Path.GetFileNameWithoutExtension(p)).ToList();
+            ret.Remove("Readme");            
+            ret.Remove("Template");
+            ret.Sort();
+        }
+        ret.Insert(0, "None");
+        return ret;
+    }
+
+    public List<string> GetEnemiesNames()
+    {
+        List<string> enemyNames = new List<string>();
+        try
+        {
+            EnemyAnnotations ann;
+            IDeserializer deserializer = new DeserializerBuilder().Build();
+            using (var reader = File.OpenText($"dists/Base/enemy.txt"))
+            {
+                ann = deserializer.Deserialize<EnemyAnnotations>(reader);
+            }
+            HashSet<string> singletons = ann.Singletons == null ? new HashSet<string>() : new HashSet<string>(ann.Singletons);
+            foreach (EnemyCategory cat in ann.Categories)
+            {
+                if (cat.Name == null || cat.Hidden || singletons.Contains(cat.Name)) continue;
+                enemyNames.Add(cat.Name);
+                foreach (string subname in new[] { cat.Partition, cat.Partial, cat.Instance }.Where(g => g != null).SelectMany(g => g))
+                {
+                    if (singletons.Contains(subname)) continue;
+                    enemyNames.Add("- " + subname);
+                }
+            }
+        }
+        catch (Exception)
+        {
+
+        }
+        return enemyNames;
     }
 
     #endregion

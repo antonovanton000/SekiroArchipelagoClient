@@ -1,5 +1,6 @@
 ﻿// PipeServer.cs
 using Newtonsoft.Json.Linq;
+using SekiroAPClient.Classes;
 using SekiroAPClient.Models;
 using System;
 using System.Collections.Concurrent;
@@ -79,9 +80,12 @@ public class PipeServer : IDisposable
     public event Action<string>? DebugLodReceived;
     public event Action<string>? ConnectionChanged;
     public event Action<bool>? WorldStateChanged;
-    public event Action<bool>? PlayerDeath;
+    public event Action<int, bool, bool>? PlayerDeath;
     public event Action<string>? EndingDetected;
     public event Action<int, bool>? ItemGrantDelivered;
+    public event Action<int, bool>? ShopOpened;
+    public event Action<int>? HintRequested;
+    public event Action? HintStarted;
 
 
     static readonly JsonSerializerOptions JsonOpts = new()
@@ -388,6 +392,17 @@ public class PipeServer : IDisposable
         string json = JsonSerializer.Serialize(payload, JsonOptsRelaxed);
         SendJson(json);
     }
+    public void SendShowTutorialText(string text, int headerId = 15100005)
+    {
+        var payload = new
+        {
+            type = "show_tutorial_text",
+            header_id = headerId,
+            text = PrepareHintText(text, false)
+        };
+        string json = JsonSerializer.Serialize(payload, JsonOptsRelaxed);
+        SendJson(json);
+    }
 
     public async Task SendShowSmallHintWhenWorldLoaded(string text, CancellationToken cancellationToken = default)
     {
@@ -436,16 +451,76 @@ public class PipeServer : IDisposable
         SendJson(json);
     }
 
-    public void ChangeFullDeathDetection(bool isFullDeathDetection)
+    public async Task SendHintRespond(int goodsId, string message, bool isSuccessful)
+    {
+        if (isSuccessful)
+        {
+            var noteId = HintNotesHelper.GetHintItemIdFromGoodId(goodsId);
+            var eventFlagId = HintNotesHelper.GetHintItemFlagId(noteId);
+            if (Properties.Settings.Default.IsDebug)
+            {
+                await File.AppendAllTextAsync("hint_log.txt", $"[SendHintRespond][Before SendChangeItemDescription] Timestamp: {DateTime.Now} GoodsId: {goodsId}\n");
+            }
+            SendChangeItemDescription(noteId, message);
+            await Task.Delay(200);
+            if (Properties.Settings.Default.IsDebug)
+            {
+                await File.AppendAllTextAsync("hint_log.txt", $"[SendHintRespond][Before SendSpawnItem] Timestamp: {DateTime.Now} GoodsId: {goodsId}\n");
+            }
+            SendSpawnItem(0x40000000 + noteId, 1, eventFlagId);
+            if (Properties.Settings.Default.IsDebug)
+            {
+                await File.AppendAllTextAsync("hint_log.txt", $"[SendHintRespond][Before UpdateFMGs] Timestamp: {DateTime.Now} GoodsId: {goodsId}\n");
+            }
+            await HintNotesHelper.UpdateFMGs(noteId, message);
+            if (Properties.Settings.Default.IsDebug)
+            {
+                await File.AppendAllTextAsync("hint_log.txt", $"[SendHintRespond][After UpdateFMGs] Timestamp: {DateTime.Now} GoodsId: {goodsId}\n");
+            }
+        }
+        else
+        {
+            message = message.Replace("You can't afford the hint.", "").Trim();
+            SendShowHint(message);
+        }
+    }
+
+    public void SendChangeItemDescription(int goodsId, string newDescription)
     {
         var payload = new
         {
-            type = "full_death_detection",
-            value = isFullDeathDetection
+            type = "set_description",
+            goodsId = goodsId,
+            text = PrepareHintText(newDescription, false)
+        };
+        string json = JsonSerializer.Serialize(payload, JsonOptsRelaxed);
+        SendJson(json);
+    }
+
+
+    public void SendChangeEventText(int textId, string newDescription)
+    {
+        var payload = new
+        {
+            type = "set_event_text",
+            textId = textId,
+            text = PrepareHintText(newDescription, false)
+        };
+        string json = JsonSerializer.Serialize(payload, JsonOptsRelaxed);
+        SendJson(json);
+    }
+
+    public void SendHintPoints(int points)
+    {
+        var payload = new
+        {
+            type = "update_hint_points",
+            points = points
         };
         string json = JsonSerializer.Serialize(payload);
         SendJson(json);
     }
+
 
     private async Task AcceptLoopAsync()
     {
@@ -585,12 +660,30 @@ public class PipeServer : IDisposable
                 }
                 else if (jobj.Value<string>("type") == "death")
                 {
-                    PlayerDeath?.Invoke(true);
+                    int episodeId = jobj.Value<int?>("episode_id") ?? 0;
+                    bool isFull = jobj.Value<bool?>("is_full") ?? false;
+                    bool isOnPurpose = jobj.Value<bool?>("is_on_purpose") ?? false;
+                    PlayerDeath?.Invoke(episodeId, isFull, isOnPurpose);
                 }
                 else if (jobj.Value<string>("type") == "ending")
                 {
                     var endingType = jobj.Value<string>("status");
                     EndingDetected?.Invoke(endingType ?? "");
+                }
+                else if(jobj.Value<string>("type") == "shop_opened")
+                {
+                    int shopId = jobj.Value<int?>("npc_entity_id") ?? 0;
+                    bool isFull = jobj.Value<bool?>("is_shop_full") ?? false;
+                    ShopOpened?.Invoke(shopId, isFull);
+                }
+                else if (jobj.Value<string>("type") == "hint_request")
+                {
+                    int goodId = jobj.Value<int?>("goodId") ?? 0;                    
+                    HintRequested?.Invoke(goodId);
+                }
+                else if(jobj.Value<string>("type") == "hint_start")
+                {
+                    HintStarted?.Invoke();
                 }
             }
             catch (Exception ex)
@@ -774,16 +867,16 @@ public class PipeServer : IDisposable
         }
     }
 
-    private static string PrepareHintText(string input)
+    private static string PrepareHintText(string input, bool needTextWrap = true, int maxLineLength = 35, int maxTotalLength = 128)
     {
         if (string.IsNullOrWhiteSpace(input))
             return string.Empty;
-
-        const int maxLineLength = 35;
-        const int maxTotalLength = 128;
-
+              
         // 1) Normalize line endings without removing them.
         input = input.Replace("\r\n", "\n");
+
+        if (!needTextWrap)
+            return input;
 
         var inputLines = input.Split('\n');
         var resultLines = new List<string>();

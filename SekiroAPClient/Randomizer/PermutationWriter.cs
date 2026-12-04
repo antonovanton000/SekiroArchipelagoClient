@@ -1,4 +1,5 @@
-﻿using SoulsFormats;
+using Archipelago.MultiClient.Net.Enums;
+using SoulsFormats;
 using SoulsIds;
 using System;
 using System.Collections.Generic;
@@ -38,6 +39,7 @@ public class PermutationWriter
     private readonly Dictionary<PriceCategory, List<Dictionary<int, float>>> dropChances = new Dictionary<PriceCategory, List<Dictionary<int, float>>>();
     // Reversed GameData.ItemLotTypes
     private readonly Dictionary<ItemType, uint> lotValues;
+    private readonly Dictionary<int, int> archipelagoOfferingBoxShopFlagSyncs = new();
 
     private static readonly Dictionary<int, float> DEFAULT_CHANCES = new Dictionary<int, float> { { 1, 0.05f } };
 
@@ -98,6 +100,7 @@ public class PermutationWriter
     {
         bool isArchipelago = permutation.ForcedMode;
         HashSet<int> writtenOfferingBoxShops = new HashSet<int>();
+        archipelagoOfferingBoxShopFlagSyncs.Clear();
 
         foreach (string hintType in ann.HintCategories)
         {
@@ -440,19 +443,34 @@ public class PermutationWriter
                             // Ignore scope event flag for shop assignment, because some shops also form multidrops
                             int vanillaShopEventFlag = (int)shops[target.ID]["EventFlag"].Value;
                             int shopEventFlag = vanillaShopEventFlag;
+                            int obtainedEventFlag = shopEventFlag;
                             if (isArchipelago && shopEventFlags != null && shopEventFlags.TryGetValue(target.ID, out int apShopEventFlag))
                             {
-                                shopEventFlag = apShopEventFlag;
-                                RegisterArchipelagoScriptFlagRewrite(
-                                    vanillaShopEventFlag,
-                                    shopEventFlag,
-                                    archipelagoTalkLocationFlags,
-                                    rewrittenFlags);
-                                RegisterArchipelagoOfferingBoxFlagRewrite(
-                                    target.ID,
-                                    shopEventFlag,
-                                    archipelagoTalkLocationFlags,
-                                    rewrittenFlags);
+                                obtainedEventFlag = apShopEventFlag;
+                                if (game.Sekiro && IsOfferingBoxShop(target.ID))
+                                {
+                                    // Sekiro's finite shop stock logic is tied to the vanilla
+                                    // Offering Box purchase flags. Keep those in ShopLineupParam
+                                    // and sync them to the AP/source completion flag through EMEVD.
+                                    shopEventFlag = vanillaShopEventFlag;
+                                    RegisterArchipelagoOfferingBoxFlagRewrite(
+                                        target.ID,
+                                        obtainedEventFlag,
+                                        archipelagoTalkLocationFlags,
+                                        rewrittenFlags);
+                                    RegisterArchipelagoOfferingBoxShopFlagSync(
+                                        vanillaShopEventFlag,
+                                        obtainedEventFlag);
+                                }
+                                else
+                                {
+                                    shopEventFlag = apShopEventFlag;
+                                    RegisterArchipelagoScriptFlagRewrite(
+                                        vanillaShopEventFlag,
+                                        shopEventFlag,
+                                        archipelagoTalkLocationFlags,
+                                        rewrittenFlags);
+                                }
                             }
                             if (!isArchipelago && permanentSlots.TryGetValue(sourceKey, out int permanentFlag))
                             {
@@ -466,7 +484,9 @@ public class PermutationWriter
                                 shopEventFlag = shopPermanentFlag;
                             }
                             shopCells["EventFlag"] = infiniteMixed ? -1 : shopEventFlag;
-                            setEventFlag = (int)shopCells["EventFlag"];
+                            setEventFlag = game.Sekiro && isArchipelago && IsOfferingBoxShop(target.ID)
+                                ? obtainedEventFlag
+                                : (int)shopCells["EventFlag"];
                             int baseShop = target.ID / 100;
                             if (price == -1)
                             {
@@ -607,6 +627,7 @@ public class PermutationWriter
                 {
                     ESD esd = entry.Value;
                     Dictionary<int, int> replaceInts = new Dictionary<int, int>();
+                    List<(int BaseFlag, int RequiredFlag)> requiredExtraFlags = new List<(int, int)>();
                     HashSet<int> machines = new HashSet<int>();
                     int tearsMachine = -1;
                     foreach (ItemTemplate t in spec.ItemTemplate)
@@ -634,7 +655,7 @@ public class PermutationWriter
                             }
                             else if (opt["extraitems"] && t.Type == "extraitems")
                             {
-                                replaceInts[flag] = int.Parse(t.Replace);
+                                requiredExtraFlags.Add((flag, int.Parse(t.Replace)));
                             }
                             else if (opt["splitskills"] && t.Type == "splitskills")
                             {
@@ -646,7 +667,7 @@ public class PermutationWriter
                             tearsMachine = templateMachines[0];
                         }
                     }
-                    if (replaceInts.Count == 0 && tearsMachine == -1)
+                    if (replaceInts.Count == 0 && requiredExtraFlags.Count == 0 && tearsMachine == -1)
                     {
                         continue;
                     }
@@ -663,6 +684,14 @@ public class PermutationWriter
                             }
                         }
                     }
+                    byte[] addRequiredFlags(byte[] bytes)
+                    {
+                        foreach ((int baseFlag, int requiredFlag) in requiredExtraFlags)
+                        {
+                            bytes = AddRequiredEventFlag(bytes, baseFlag, requiredFlag);
+                        }
+                        return bytes;
+                    }
                     foreach (KeyValuePair<long, Dictionary<long, ESD.State>> machine in esd.StateGroups)
                     {
                         if (!machines.Contains((int)machine.Key)) continue;
@@ -673,6 +702,7 @@ public class PermutationWriter
                             state.EntryCommands.ForEach(c => rewriteCommand(c, rewriteExpr));
                             state.ExitCommands.ForEach(c => rewriteCommand(c, rewriteExpr));
                             state.WhileCommands.ForEach(c => rewriteCommand(c, rewriteExpr));
+                            AddRequiredFlagsToState(state, addRequiredFlags);
                             if ((int)machine.Key == tearsMachine)
                             {
                                 // The ESDLang translation of the base game item checks are:
@@ -1372,6 +1402,47 @@ public class PermutationWriter
             rewrittenFlags);
     }
 
+    private void RegisterArchipelagoOfferingBoxShopFlagSync(int shopFlag, int obtainedFlag)
+    {
+        if (shopFlag <= 0 || obtainedFlag <= 0 || shopFlag == obtainedFlag)
+            return;
+
+        if (archipelagoOfferingBoxShopFlagSyncs.TryGetValue(shopFlag, out int existing) && existing != obtainedFlag)
+        {
+            Console.WriteLine($"[AP][OFFERING BOX] Keeping first sync for shop flag {shopFlag}: {existing}; skipped conflicting {obtainedFlag}");
+            return;
+        }
+
+        archipelagoOfferingBoxShopFlagSyncs[shopFlag] = obtainedFlag;
+    }
+
+    private void AddArchipelagoOfferingBoxShopFlagSyncs(Events events)
+    {
+        if (archipelagoOfferingBoxShopFlagSyncs.Count == 0)
+            return;
+
+        if (!game.Emevds.TryGetValue("common", out EMEVD common))
+            return;
+
+        EMEVD.Event init = common.Events.FirstOrDefault(e => e.ID == 0);
+        if (init == null)
+            return;
+
+        int slot = 1000;
+        foreach (KeyValuePair<int, int> sync in archipelagoOfferingBoxShopFlagSyncs.OrderBy(e => e.Key))
+        {
+            init.Instructions.Add(new EMEVD.Instruction(2000, 0, new List<object>
+            {
+                slot++,
+                (uint)750,
+                (uint)sync.Key,
+                (uint)sync.Value
+            }));
+        }
+
+        Console.WriteLine($"[AP][OFFERING BOX] Added {archipelagoOfferingBoxShopFlagSyncs.Count} shop/AP flag sync initializers");
+    }
+
     private static bool IsSekiroPermanentScriptFlag(int eventFlag)
     {
         return eventFlag >= 6500 && eventFlag < 6800;
@@ -1387,6 +1458,7 @@ public class PermutationWriter
         ApplyArchipelagoUnconditionalItemEventFixes(events);
         ApplyArchipelagoEventLocationFixes(events, rewrittenFlags);
         RemoveArchipelagoPermanentShopFlagSync(events);
+        AddArchipelagoOfferingBoxShopFlagSyncs(events);
     }
 
     private void ApplyArchipelagoUnconditionalItemEventFixes(Events events)
@@ -1528,8 +1600,11 @@ public class PermutationWriter
                 continue;
 
             var replaceInts = new Dictionary<int, int>();
+            var requiredExtraFlags = new List<(int BaseFlag, int RequiredFlag)>();
             var machines = new HashSet<int>();
             int tearsMachine = -1;
+            var incenseMachines = new HashSet<int>();
+            var incensePromptMachines = new HashSet<int>();
 
             foreach (ItemTemplate template in spec.ItemTemplate)
             {
@@ -1547,6 +1622,15 @@ public class PermutationWriter
                 {
                     tearsMachine = templateMachines[0];
                 }
+                if (template.Type == "incense")
+                {
+                    incenseMachines.UnionWith(templateMachines);
+                }
+
+                if (template.Type == "incenseprompt")
+                {
+                    incensePromptMachines.UnionWith(templateMachines);
+                }
 
                 if (template.EventFlag == null)
                     continue;
@@ -1563,12 +1647,22 @@ public class PermutationWriter
                 }
                 else if (template.Type == "extraitems")
                 {
-                    replaceInts[flag] = int.Parse(template.Replace);
+                    requiredExtraFlags.Add((flag, int.Parse(template.Replace)));
                 }
             }
 
-            if (replaceInts.Count == 0 && tearsMachine == -1)
+            if (replaceInts.Count == 0 && requiredExtraFlags.Count == 0 && tearsMachine == -1 && incenseMachines.Count == 0 && incensePromptMachines.Count == 0)
                 continue;
+
+            foreach (int machineId in incensePromptMachines)
+            {
+                if (esdId != 111111)
+                    throw new Exception("The incenseprompt template is only supported for t111111");
+                int edits = PatchIncenseBurnerTalk(entry.Value, machineId);
+                esdRewrites += edits;
+                if (edits > 0)
+                    Console.WriteLine("[AP][ESD] Added Aromatic Branch inventory menu to t111111 incense burning");
+            }
 
             void rewriteExpr(byte[] bytes)
             {
@@ -1583,6 +1677,15 @@ public class PermutationWriter
                 }
             }
 
+            byte[] addRequiredFlags(byte[] bytes)
+            {
+                foreach ((int baseFlag, int requiredFlag) in requiredExtraFlags)
+                {
+                    bytes = AddRequiredEventFlag(bytes, baseFlag, requiredFlag);
+                }
+                return bytes;
+            }
+
             foreach (KeyValuePair<long, Dictionary<long, ESD.State>> machine in entry.Value.StateGroups)
             {
                 if (!machines.Contains((int)machine.Key))
@@ -1594,6 +1697,12 @@ public class PermutationWriter
                     state.EntryCommands.ForEach(c => rewriteCommand(c, rewriteExpr));
                     state.ExitCommands.ForEach(c => rewriteCommand(c, rewriteExpr));
                     state.WhileCommands.ForEach(c => rewriteCommand(c, rewriteExpr));
+                    AddRequiredFlagsToState(state, addRequiredFlags);
+
+                    if (incenseMachines.Contains((int)machine.Key))
+                    {
+                        esdRewrites += AddIncenseBurnGuardToState(state);
+                    }
 
                     if ((int)machine.Key == tearsMachine)
                     {
@@ -1642,6 +1751,275 @@ public class PermutationWriter
 
         if (esdRewrites > 0)
             Console.WriteLine($"[AP][ESD] Applied {esdRewrites} talk-script flag rewrites");
+    }
+
+    private static int PatchIncenseBurnerTalk(ESD esd, int machineId)
+    {
+        const int burnerMachine = 0x7FFFFFFF - 11;
+        const long menuStart = 13, clearMenu = 14, addChoices = 15, waitMenu = 16, choose = 17;
+        if (machineId != burnerMachine
+            || !esd.StateGroups.TryGetValue(burnerMachine, out var states)
+            || !states.TryGetValue(6, out var interaction)
+            || !states.TryGetValue(11, out var burn)
+            || !interaction.EntryCommands.Any(c => c.CommandBank == 6 && c.CommandID == 0x7FFFFFFF
+                && c.Arguments.Count == 13 && AST.DisassembleExpression(c.Arguments[0]).AsInt() == 9861)
+            || !burn.EntryCommands.Any(c => c.CommandBank == 6 && c.CommandID == 0x7FFFFFFF - 15)
+            || !states.ContainsKey(3) || !states.ContainsKey(10))
+        {
+            throw new Exception("Unexpected t111111 structure for the Aromatic Branch inventory patch");
+        }
+
+        IEnumerable<ESD.Condition> Flatten(IEnumerable<ESD.Condition> conditions)
+        {
+            foreach (var condition in conditions)
+            {
+                yield return condition;
+                foreach (var subcondition in Flatten(condition.Subconditions))
+                    yield return subcondition;
+            }
+        }
+
+        var completionTargets = Flatten(interaction.Conditions)
+            .Where(c => c.TargetState == 11 || c.TargetState == menuStart).ToList();
+        if (completionTargets.Count != 1)
+            throw new Exception("Could not identify the incense burner interaction completion transition");
+        var completion = completionTargets[0];
+        if (completion.TargetState == menuStart)
+        {
+            if (states.TryGetValue(addChoices, out var existingChoices)
+                && existingChoices.EntryCommands.Count == 2
+                && existingChoices.EntryCommands.All(c => c.CommandBank == 5 && c.CommandID == 19)
+                && new long[] { menuStart, clearMenu, waitMenu, choose }.All(states.ContainsKey))
+                return 0;
+            throw new Exception("Incomplete incense burner inventory patch");
+        }
+        if (new long[] { menuStart, clearMenu, addChoices, waitMenu, choose }.Any(states.ContainsKey))
+            throw new Exception("Incense burner inventory patch state IDs are already occupied");
+
+        AST.Expr Binary(string op, AST.Expr lhs, AST.Expr rhs) =>
+            new AST.BinaryExpr { Op = op, Lhs = lhs, Rhs = rhs };
+        AST.Expr Equal(AST.Expr lhs, int rhs) => Binary("==", lhs, AST.MakeVal(rhs));
+        AST.Expr haveBranch = AST.MakeFunction("f47", 3, 2502, 2, 0, 0);
+        AST.Expr lackBranch = AST.MakeFunction("f47", 3, 2502, 0, 0, 0);
+        ESD.Condition Go(long target, AST.Expr evaluator) =>
+            new ESD.Condition(target, AST.AssembleExpression(evaluator));
+
+        // Reuse the original interrupt evaluator, but keep separate condition objects.
+        var interrupts = burn.Conditions.Where(c => c.TargetState == 10 && c.Subconditions.Count == 0
+            && c.PassCommands.Count == 0).ToList();
+        if (interrupts.Count != 1)
+            throw new Exception("Could not identify the incense burner interruption condition");
+
+        var start = new ESD.State();
+        start.EntryCommands.Add(AST.MakeCommand(1, 39)); // ClearPlayerDamageInfo
+        start.EntryCommands.Add(AST.MakeCommand(1, 110)); // MainBonfireMenuFlag
+        start.Conditions.Add(Go(clearMenu, AST.Pass));
+        var clear = new ESD.State();
+        clear.EntryCommands.Add(AST.MakeCommand(1, 20)); // ClearTalkListData
+        clear.Conditions.Add(Go(addChoices, AST.Pass));
+        var choices = new ESD.State();
+        choices.EntryCommands.Add(AST.MakeCommand(5, 19, haveBranch, 1, 10010581, -1));
+        choices.EntryCommands.Add(AST.MakeCommand(5, 19, lackBranch, -1, 14000003, -1));
+        choices.Conditions.Add(Go(waitMenu, AST.Pass));
+        var wait = new ESD.State();
+        wait.EntryCommands.Add(AST.MakeCommand(1, 76, 0)); // OpenConversationChoicesMenu
+        wait.Conditions.Add(new ESD.Condition(10, interrupts[0].Evaluator.ToArray()));
+        wait.Conditions.Add(Go(choose, Equal(Binary("&&", AST.MakeFunction("f59", 12, 0),
+            Equal(AST.MakeFunction("f58", 0), 0)), 0)));
+        var result = new ESD.State();
+        // Check the inventory again when the player confirms the choice.
+        result.Conditions.Add(Go(11, Binary("&&", Equal(AST.MakeFunction("f23"), 1), haveBranch)));
+        result.Conditions.Add(Go(3, AST.Pass));
+
+        states.Add(menuStart, start);
+        states.Add(clearMenu, clear);
+        states.Add(addChoices, choices);
+        states.Add(waitMenu, wait);
+        states.Add(choose, result);
+        completion.TargetState = menuStart;
+        return 1;
+    }
+
+
+    private static void AddRequiredFlagsToState(ESD.State state, Func<byte[], byte[]> rewriteExpr)
+    {
+        state.Conditions.ForEach(c => AddRequiredFlagsToCondition(c, rewriteExpr));
+        state.EntryCommands.ForEach(c => AddRequiredFlagsToCommand(c, rewriteExpr));
+        state.ExitCommands.ForEach(c => AddRequiredFlagsToCommand(c, rewriteExpr));
+        state.WhileCommands.ForEach(c => AddRequiredFlagsToCommand(c, rewriteExpr));
+    }
+
+    private static int AddIncenseBurnGuardToState(ESD.State state)
+    {
+        int edits = 0;
+        foreach (ESD.Condition condition in state.Conditions)
+        {
+            edits += AddIncenseBurnGuardToCondition(condition);
+        }
+        return edits;
+    }
+
+    private static int AddIncenseBurnGuardToCondition(ESD.Condition condition)
+    {
+        int edits = 0;
+        if (IsKuroIncenseBurnCondition(condition.Evaluator))
+        {
+            condition.Evaluator = AddMissingRequiredTrueEventFlags(condition.Evaluator, 8411, 9308, 8301);
+            edits++;
+        }
+        else if (IsFinalIncenseBurnCondition(condition.Evaluator))
+        {
+            condition.Evaluator = AddMissingRequiredTrueEventFlags(condition.Evaluator, 8411, 8301);
+            edits++;
+        }
+        else if (IsIncenseFallbackCondition(condition.Evaluator))
+        {
+            condition.Evaluator = AddMissingRequiredTrueEventFlags(condition.Evaluator, 8411, 9308, 8301);
+            edits++;
+        }
+
+        foreach (ESD.Condition subcondition in condition.Subconditions)
+        {
+            edits += AddIncenseBurnGuardToCondition(subcondition);
+        }
+
+        return edits;
+    }
+
+    private static bool IsKuroIncenseBurnCondition(byte[] expression)
+    {
+        return ContainsEventFlagEquals(expression, 71110060, true)
+            && (!ContainsEventFlagEquals(expression, 8411, true)
+                || !ContainsEventFlagEquals(expression, 9308, true)
+                || !ContainsEventFlagEquals(expression, 8301, true));
+    }
+
+    private static bool IsFinalIncenseBurnCondition(byte[] expression)
+    {
+        return ContainsEventFlagEquals(expression, 71120442, false)
+            && (ContainsEventFlagEquals(expression, 9308, true)
+                || ContainsEventFlagEquals(expression, 8411, true))
+            && (!ContainsEventFlagEquals(expression, 8411, true)
+                || !ContainsEventFlagEquals(expression, 8301, true));
+    }
+
+    private static bool IsIncenseFallbackCondition(byte[] expression)
+    {
+        return ContainsEventFlagEquals(expression, 71120441, false)
+            && (!ContainsEventFlagEquals(expression, 8411, true)
+                || !ContainsEventFlagEquals(expression, 9308, true)
+                || !ContainsEventFlagEquals(expression, 8301, true));
+    }
+
+    private static byte[] AddMissingRequiredTrueEventFlags(byte[] expression, params int[] eventFlags)
+    {
+        AST.Expr guarded = AST.DisassembleExpression(expression);
+        bool changed = false;
+        foreach (int eventFlag in eventFlags)
+        {
+            if (ContainsEventFlagEquals(expression, eventFlag, true))
+                continue;
+
+            guarded = new AST.BinaryExpr
+            {
+                Op = "&&",
+                Lhs = guarded,
+                Rhs = new AST.BinaryExpr
+                {
+                    Op = "==",
+                    Lhs = AST.MakeFunction("f15", eventFlag),
+                    Rhs = AST.MakeVal((sbyte)1),
+                },
+            };
+            changed = true;
+        }
+        return changed ? AST.AssembleExpression(guarded) : expression;
+    }
+
+    private static bool ContainsEventFlagEquals(byte[] expression, int eventFlag, bool value)
+    {
+        if (expression == null || expression.Length < 10)
+            return false;
+
+        byte[] flagBytes = BitConverter.GetBytes(eventFlag);
+        byte valueByte = value ? (byte)0x41 : (byte)0x40;
+        for (int i = 0; i <= expression.Length - 10; i++)
+        {
+            if (expression[i] != 0x4f || expression[i + 1] != 0x82)
+                continue;
+            if (expression[i + 6] != 0x85 || expression[i + 7] != 0xa6 || expression[i + 8] != valueByte || expression[i + 9] != 0x95)
+                continue;
+            if (expression[i + 2] == flagBytes[0]
+                && expression[i + 3] == flagBytes[1]
+                && expression[i + 4] == flagBytes[2]
+                && expression[i + 5] == flagBytes[3])
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void AddRequiredFlagsToCondition(ESD.Condition condition, Func<byte[], byte[]> rewriteExpr)
+    {
+        condition.Evaluator = rewriteExpr(condition.Evaluator);
+        condition.PassCommands.ForEach(c => AddRequiredFlagsToCommand(c, rewriteExpr));
+        condition.Subconditions.ForEach(c => AddRequiredFlagsToCondition(c, rewriteExpr));
+    }
+
+    private static void AddRequiredFlagsToCommand(ESD.CommandCall command, Func<byte[], byte[]> rewriteExpr)
+    {
+        for (int i = 0; i < command.Arguments.Count; i++)
+        {
+            command.Arguments[i] = rewriteExpr(command.Arguments[i]);
+        }
+    }
+
+    private static byte[] AddRequiredEventFlag(byte[] expression, int baseFlag, int requiredFlag)
+    {
+        if (expression == null
+            || baseFlag == requiredFlag
+            || SearchInt(expression, (uint)baseFlag) == -1
+            || SearchInt(expression, (uint)requiredFlag) != -1)
+        {
+            return expression;
+        }
+
+        byte[] requiredExpression = (byte[])expression.Clone();
+        ReplaceAllInts(requiredExpression, baseFlag, requiredFlag);
+
+        List<byte> combined = WithoutFinalEsdTerminator(expression).ToList();
+        combined.AddRange(WithoutFinalEsdTerminator(requiredExpression));
+        combined.Add(0x98);
+        combined.Add(0xa1);
+        return combined.ToArray();
+    }
+
+    private static void ReplaceAllInts(byte[] expression, int oldValue, int newValue)
+    {
+        if (oldValue == newValue)
+            return;
+
+        int index;
+        byte[] replacement = BitConverter.GetBytes(newValue);
+        while ((index = SearchInt(expression, (uint)oldValue)) != -1)
+        {
+            Array.Copy(replacement, 0, expression, index, replacement.Length);
+        }
+    }
+
+    private static IEnumerable<byte> WithoutFinalEsdTerminator(byte[] expression)
+    {
+        int length = expression.Length;
+        if (length > 0 && expression[length - 1] == 0xa1)
+        {
+            length--;
+        }
+
+        for (int i = 0; i < length; i++)
+        {
+            yield return expression[i];
+        }
     }
 
     private void ApplyArchipelagoEventLocationFixes(Events events, Dictionary<int, int> rewrittenFlags)
@@ -2241,11 +2619,31 @@ public class PermutationWriter
         uint? iconId = 510,
         uint? sortId = int.MaxValue,
         long? archipelagoLocationId = null,
-        uint replaceWithQuantity = 1 
+        uint replaceWithQuantity = 1,
+        ItemFlags flags = ItemFlags.None
     )
     {
-        
-        var baseKey = new ItemKey(ItemType.GOOD, 2505);
+        var baseItemId = 2508;
+        switch(flags)
+        {
+            case ItemFlags.None:
+                baseItemId = 2508;
+                break;
+            case ItemFlags.Advancement:
+                baseItemId = 2505;
+                break;
+            case ItemFlags.Trap:
+                baseItemId = 2506;
+                break;
+            case ItemFlags.NeverExclude:
+                baseItemId = 2507;
+                break;
+            default: 
+                baseItemId = 2508; 
+                break;
+        }
+
+        var baseKey = new ItemKey(ItemType.GOOD, baseItemId);
 
         
         var (slotKey, row) = AddSyntheticCopy(
@@ -2284,30 +2682,33 @@ public class PermutationWriter
             }
         }
 
-        AddRussianSyntheticTextFallback(row.ID, name, shortDescription, longDescription);
+        AddSyntheticTextFallback(row.ID, name, shortDescription, longDescription);
 
         return slotKey;
     }
 
-    private void AddRussianSyntheticTextFallback(int itemId, string name, string shortDescription, string longDescription)
+    private void AddSyntheticTextFallback(int itemId, string name, string? shortDescription, string? longDescription)
     {
-        if (!game.OtherItemFMGs.TryGetValue("rusru", out var russianFmgs))
-            return;
-
-        if (russianFmgs.TryGetValue("アイテム名", out var names))
-            names[itemId] = name;
-
-        if (shortDescription == null)
-            return;
-
-        if (russianFmgs.TryGetValue("アイテム説明", out var shortDescriptions))
-            shortDescriptions[itemId] = shortDescription;
-
-        if (russianFmgs.TryGetValue("アイテムうんちく", out var longDescriptions))
+        foreach (var fmgKey in game.OtherItemFMGs.Keys)
         {
-            string longText = shortDescription +
-                              (longDescription == null ? "" : $"\n\n{longDescription}");
-            longDescriptions[itemId] = longText;
+            var fmg = game.OtherItemFMGs[fmgKey];
+
+            if (fmg.TryGetValue("アイテム名", out var names))
+                names[itemId] = name;
+
+            if (shortDescription == null)
+                continue;
+
+            if (fmg.TryGetValue("アイテム説明", out var shortDescriptions))
+                shortDescriptions[itemId] = shortDescription;
+
+            if (fmg.TryGetValue("アイテムうんちく", out var longDescriptions))
+            {
+                string longText = shortDescription +
+                                  (longDescription == null ? "" : $"\n\n{longDescription}");
+                longDescriptions[itemId] = longText;
+            }
+
         }
     }
 

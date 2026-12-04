@@ -1,5 +1,6 @@
 ﻿// SekiroGame.cpp
 #include "pch.h"
+#include "DeathDetection.h"
 #include "SekiroGame.h"
 #include "SekiroTypes.h"
 #include "Utils.h"
@@ -13,7 +14,10 @@
 #include "EndingDetector.h"
 #include "ItemHooks.h"
 #include "MinHook.h"
+#include "HintHelper.h"
 #include <deque>
+#include <format>
+#include <string>
 
 extern PipeConnection g_Pipe;
 
@@ -42,8 +46,6 @@ static bool g_WorldJustUnloaded = false;
 static bool g_OverlayStarted = false;
 thread_local bool g_InOurGrant = false;
 
-static bool g_DeathFromDeathlink = false;
-
 static std::vector<PickupEvent> g_PickupQueue;
 
 struct QueuedApGrant
@@ -60,7 +62,7 @@ static CRITICAL_SECTION g_ApGrantQueueLock;
 static std::deque<QueuedApGrant> g_ApGrantQueue;
 static ULONGLONG g_LastApGrantMs = 0;
 static bool g_ApGrantWaitLogged = false;
-static constexpr ULONGLONG AP_GRANT_INTERVAL_MS = 100;
+static constexpr ULONGLONG AP_GRANT_INTERVAL_MS = 250;
 
 class CriticalSectionLock
 {
@@ -112,6 +114,8 @@ static const uint64_t DEBUG_FLAGS_RVA_1_06 = 0x03D7A369;
 static const int64_t PLAYER_EXTERMINATE_OFFSET = -2;
 static const int64_t ALL_NO_UPDATE_AI_OFFSET = 13;
 static const uint8_t DEBUG_FLAG_ENABLED_MASK = 0x01;
+static constexpr uintptr_t MENU_STATE_MANAGER_RVA = 0x3D67408;
+static constexpr uintptr_t ITEM_POPUP_STATE_OFFSET = 0x64;
 
 using TSetEventFlag = void(__fastcall*)(void* mgr, uint32_t flagId, uint8_t value);
 TSetEventFlag g_SetEventFlag = nullptr;
@@ -428,6 +432,37 @@ void UpdatePlayerDeathState()
 	g_LifeState = lifeState;
 }
 
+static bool TryIsItemPopupOpen(bool& isOpen)
+{
+	isOpen = false;
+
+	const uintptr_t base =
+		reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+
+	if (!base)
+		return false;
+
+	uintptr_t menuStateManager = 0;
+	if (!SafeReadPtr(
+		base + MENU_STATE_MANAGER_RVA,
+		menuStateManager) ||
+		!menuStateManager)
+	{
+		return false;
+	}
+
+	int popupState = 0;
+	if (!SafeReadInt(
+		menuStateManager + ITEM_POPUP_STATE_OFFSET,
+		popupState))
+	{
+		return false;
+	}
+
+	isOpen = popupState != 0;
+	return true;
+}
+
 void SekiroGame_KillPlayer()
 {
 	// 1) Resolve WorldChrMan storage
@@ -452,10 +487,9 @@ void SekiroGame_KillPlayer()
 	if (!SafeReadPtr(p2 + 0x18, p3) || !p3) return;
 
 	// 4) Write HP = 0
-	if (!SafeWriteInt(p3 + 0x130, 0))
+	if (!DeathDetection_KillPlayerFromDeathLink(p1, p3 + 0x130))
 		return;
 
-	g_DeathFromDeathlink = true;
 	Logf("[SekiroGame] KillPlayer: HP set to 0");
 }
 
@@ -762,9 +796,7 @@ void SekiroGame_Update()
 		Log("[SekiroGame] World loaded detected");
 		Overlay_AddLog("World loaded");
 		g_Pipe.SendJson("{ \"type\":\"world\", \"status\": true }");
-	}
-
-	UpdatePlayerDeathState();
+	}	
 
 	EndingDetector_Update();
 
@@ -818,6 +850,17 @@ void SekiroGame_Update()
 
 		// Without MapItemMan we cannot grant items
 		return;
+	}
+
+	int hintGoodId = HintHelper_HasPendingHint();
+	if (hintGoodId != 0)
+	{
+		Log("[SekiroGame] World loaded detected");
+		Overlay_AddLog("World loaded");
+		std::string hintMsgJson = std::format(R"({{"type":"hint_request","goodId":{}}})", hintGoodId);
+		g_Pipe.SendJson(hintMsgJson);
+
+		HintHelper_ClearAllHintFlags();
 	}
 }
 
@@ -910,7 +953,33 @@ void SekiroGame_ProcessPendingGrants()
 	if (!IsWorldLoaded())
 		return;
 
+	static bool popupWasOpen = false;
+	static ULONGLONG popupClosedAt = 0;
+
+	bool popupOpen = false;
+	if (!TryIsItemPopupOpen(popupOpen))
+		return;
+
 	const ULONGLONG now = GetTickCount64();
+
+	if (popupOpen)
+	{
+		popupWasOpen = true;
+		return;
+	}
+
+	if (popupWasOpen)
+	{
+		popupWasOpen = false;
+		popupClosedAt = now;
+	}
+
+	if (popupClosedAt != 0 &&
+		now - popupClosedAt < 250)
+	{
+		return;
+	}
+	
 	if (g_LastApGrantMs != 0 && now - g_LastApGrantMs < AP_GRANT_INTERVAL_MS)
 		return;
 
@@ -982,4 +1051,13 @@ void SekiroGame_ProcessPendingGrants()
 
 	g_LastApGrantMs = GetTickCount64();
 	ItemHooks_EndApGrant();
+}
+
+bool IsEventFlagOn(uint32_t flagId)
+{
+	bool value = false;
+	if (!GetEventFlagSafe(flagId, value))
+		return false;
+
+	return value;
 }

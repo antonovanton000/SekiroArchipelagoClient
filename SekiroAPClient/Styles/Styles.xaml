@@ -1658,7 +1658,7 @@
                                         BorderBrush="{TemplateBinding BorderBrush}"
                                         BorderThickness="{TemplateBinding BorderThickness}"
                                         Padding="{TemplateBinding Padding}">
-                                    <ContentPresenter VerticalAlignment="Center"
+                                    <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{DynamicResource PrimaryTextDarkerBrush}"
                                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                                 </Border>
                             </ControlTemplate>
@@ -1830,6 +1830,7 @@
                                                 Margin="0"
                                                 Padding="{TemplateBinding Padding}">
                                     <ContentPresenter Margin="{TemplateBinding Margin}"
+                                                      TextElement.Foreground="{DynamicResource PrimaryTextDarkerBrush}"
                                                   VerticalAlignment="{TemplateBinding VerticalAlignment}"
                                                   HorizontalAlignment="{TemplateBinding HorizontalAlignment}"/>
                                 </Border>
@@ -1870,10 +1871,12 @@
                                                     <Border Grid.Column="1" Margin="10, 1, 1, 1" BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="4" Name="ButtonBorder"
                                                                BorderThickness="0, 0, 0, 0" 
                                                               Background="Transparent" />
-                                                    <Path Name="Arrow" Grid.Column="1" 
-                                                                Data="M0,0 L0,2 L4,6 L8,2 L8,0 L4,4 z"
-                                                                HorizontalAlignment="Center" Fill="{StaticResource AccentBrush}"
-                                                                VerticalAlignment="Center" />
+                                                    <Path Name="Arrow"
+                                                          Grid.Column="1"
+                                                          Data="M0,0 L0,2 L4,6 L8,2 L8,0 L4,4 z"
+                                                          HorizontalAlignment="Center"
+                                                          Fill="{DynamicResource PrimaryTextBrush}"
+                                                          VerticalAlignment="Center" />
                                                 </Grid>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="UIElement.IsMouseOver" Value="True">
@@ -1884,10 +1887,10 @@
                                                         <Setter Property="Shape.Fill" TargetName="Arrow" Value="#FF8D979E"/>
                                                     </Trigger>
                                                     <Trigger Property="UIElement.IsEnabled" Value="False">
-                                                        <Setter Property="Panel.Background" TargetName="Border" Value="{StaticResource ComboBoxDisabledBackgroundBrush}"/>
-                                                        <Setter Property="Panel.Background" TargetName="ButtonBorder" Value="{StaticResource ComboBoxDisabledBackgroundBrush}"/>
-                                                        <Setter Property="Border.BorderBrush" TargetName="ButtonBorder" Value="{StaticResource AccentBrush2}"/>
-                                                        <Setter Property="TextElement.Foreground" Value="{StaticResource AccentBrush}"/>
+                                                        <Setter Property="Panel.Background" TargetName="Border" Value="{DynamicResource ComboBoxDisabledBackgroundBrush}"/>
+                                                        <Setter Property="Panel.Background" TargetName="ButtonBorder" Value="{DynamicResource ComboBoxDisabledBackgroundBrush}"/>
+                                                        <Setter Property="Border.BorderBrush" TargetName="ButtonBorder" Value="{DynamicResource AccentBrush2}"/>
+                                                        <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentBrush}"/>
                                                         <Setter Property="Visibility" TargetName="Arrow" Value="Collapsed"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
@@ -1930,7 +1933,7 @@
                                         MaxHeight="{TemplateBinding ComboBox.MaxDropDownHeight}">
                                 <Border  Name="DropDownBorder" Background="{DynamicResource BackgroundBrush}" Margin="0, 1, 0, 0"
                                             CornerRadius="4" BorderThickness="1,1,1,1" 
-                                            BorderBrush="{StaticResource PrimaryLightBrush}"/>
+                                            BorderBrush="{DynamicResource PrimaryLightBrush}"/>
                                 <ScrollViewer Margin="4" SnapsToDevicePixels="True">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained">
                                     </ItemsPresenter>

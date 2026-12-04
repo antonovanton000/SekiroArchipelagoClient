@@ -179,7 +179,7 @@ inline uint32_t MakeRawItemId(uint32_t itemId, ItemCategory cat)
 
 bool JsonFieldToUInt(const std::string& json, const char* name, uint32_t& outVal)
 {
-    // Ищем имя поля
+    // Find the field name
     std::string needle = "\"";
     needle += name;
     needle += "\"";
@@ -188,18 +188,18 @@ bool JsonFieldToUInt(const std::string& json, const char* name, uint32_t& outVal
     if (pos == std::string::npos)
         return false;
 
-    // Ищем двоеточие после имени
+    // Find the colon after the name
     pos = json.find(':', pos);
     if (pos == std::string::npos)
         return false;
 
-    ++pos; // после ':'
+    ++pos; // after ':'
 
-    // Пропускаем пробелы
+    // Skip whitespace
     while (pos < json.size() && std::isspace(static_cast<unsigned char>(json[pos])))
         ++pos;
 
-    // Собираем цифры
+    // Collect digits
     bool hasDigit = false;
     unsigned long value = 0;
     while (pos < json.size() && std::isdigit(static_cast<unsigned char>(json[pos])))
@@ -218,7 +218,7 @@ bool JsonFieldToUInt(const std::string& json, const char* name, uint32_t& outVal
 
 bool JsonFieldToBool(const std::string& json, const char* name, bool& outVal)
 {
-    // Ищем имя поля
+    // Find the field name
     std::string needle = "\"";
     needle += name;
     needle += "\"";
@@ -227,14 +227,14 @@ bool JsonFieldToBool(const std::string& json, const char* name, bool& outVal)
     if (pos == std::string::npos)
         return false;
 
-    // Ищем двоеточие после имени
+    // Find the colon after the name
     pos = json.find(':', pos);
     if (pos == std::string::npos)
         return false;
 
-    ++pos; // после ':'
+    ++pos; // after ':'
 
-    // Пропускаем пробелы
+    // Skip whitespace
     while (pos < json.size() && std::isspace(static_cast<unsigned char>(json[pos])))
         ++pos;
 
@@ -268,7 +268,7 @@ bool JsonFieldToBool(const std::string& json, const char* name, bool& outVal)
 
 bool JsonFieldToInt(const std::string& json, const char* name, int& outVal)
 {
-    // Ищем имя поля
+    // Find the field name
     std::string needle = "\"";
     needle += name;
     needle += "\"";
@@ -277,21 +277,21 @@ bool JsonFieldToInt(const std::string& json, const char* name, int& outVal)
     if (pos == std::string::npos)
         return false;
 
-    // Ищем двоеточие после имени
+    // Find the colon after the name
     pos = json.find(':', pos);
     if (pos == std::string::npos)
         return false;
 
-    ++pos; // после ':'
+    ++pos; // after ':'
 
-    // Пропускаем пробелы
+    // Skip whitespace
     while (pos < json.size() &&
         std::isspace(static_cast<unsigned char>(json[pos])))
     {
         ++pos;
     }
 
-    // Обрабатываем знак
+    // Handle the sign
     bool negative = false;
     if (pos < json.size() && json[pos] == '-')
     {
@@ -299,7 +299,7 @@ bool JsonFieldToInt(const std::string& json, const char* name, int& outVal)
         ++pos;
     }
 
-    // Собираем цифры
+    // Collect digits
     bool hasDigit = false;
     int value = 0;
 
@@ -318,10 +318,10 @@ bool JsonFieldToInt(const std::string& json, const char* name, int& outVal)
     return true;
 }
 
-// Проверяем, что "type":"grant_item"
+// Check that "type":"grant_item"
 bool JsonIsType(const std::string& json, const char* typeName)
 {
-    // Для простоты рассчитываем на подстроку без пробелов внутри:
+    // For simplicity, expect a substring with no whitespace inside:
     // "type":"grant_item"
     std::string needle = "\"type\":\"";
     needle += typeName;
@@ -343,23 +343,23 @@ bool JsonFieldToString(const std::string& json, const char* field, std::string& 
     if (keyPos == std::string::npos)
         return false;
 
-    // Ищем двоеточие после ключа
+    // Find the colon after the key
     size_t colonPos = json.find(':', keyPos + key.size());
     if (colonPos == std::string::npos)
         return false;
 
-    // Пропускаем пробелы
+    // Skip whitespace
     size_t valuePos = colonPos + 1;
     while (valuePos < json.size() && (json[valuePos] == ' ' || json[valuePos] == '\t'))
         ++valuePos;
 
-    // Значение должно начинаться с кавычки
+    // The value must start with a quote
     if (valuePos >= json.size() || json[valuePos] != '"')
         return false;
 
-    ++valuePos; // после первой кавычки
+    ++valuePos; // after the opening quote
 
-    // Ищем закрывающую кавычку
+    // Find the closing quote
     size_t endPos = valuePos;
     while (endPos < json.size())
     {
@@ -488,6 +488,21 @@ std::wstring FixHintTextFromCSharp(const std::wstring& raw)
     std::wstring step1 = UnescapeBackslashNewlines(s);
     std::wstring step2 = NormalizeRealNewlines(step1);
     return step2;
+}
+
+
+std::wstring Utf8ToWide(const std::string& s)
+{
+    if (s.empty())
+        return {};
+
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    if (len <= 0)
+        return {};
+
+    std::wstring out(len, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &out[0], len);
+    return out;
 }
 
 

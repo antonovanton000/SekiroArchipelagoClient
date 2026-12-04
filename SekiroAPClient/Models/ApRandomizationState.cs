@@ -12,9 +12,11 @@ public partial class ApRandomizationState : ObservableObject
     public string ServerAddress { get; set; } = "";
     public string RoomName { get; set; } = "";
     public string SlotName { get; set; } = "";
-    public string Seed { get; set; }      // Local seed
-    public long LocalSeed { get; set; }      // Local seed
-    public string Game { get; set; } = ""; // "Sekiro: Shadows Die Twice"
+    public string PlayerName { get; set; } = "";
+    public string Seed { get; set; }    
+    public long LocalSeed { get; set; }      
+    public string Game { get; set; } = ""; 
+    public string? Password { get; set; }
     public List<ApLotEntry> ApLotMap { get; set; } = new();
     public List<int> CheckedKeyItems { get; set; } = new();
     public RoomRandomizerOptions RoomRandomizerOptions { get; set; } = new();

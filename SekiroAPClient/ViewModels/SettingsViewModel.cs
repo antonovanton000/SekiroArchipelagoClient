@@ -12,7 +12,7 @@ using System.IO;
 namespace SekiroAPClient.ViewModels;
 
 public partial class SettingsViewModel : MyBaseViewModel
-{   
+{
     public SettingsViewModel()
     {
     }
@@ -27,6 +27,19 @@ public partial class SettingsViewModel : MyBaseViewModel
     string _injectorConfigIniPath = Path.Combine(App.Location, "injector_config.ini");
 
     public string AppVersion => App.AppVersion;
+
+    private string[] debugLogFiles = new string[]
+    {
+        "apLocationToLotId.txt",
+        "debug_apIdsToItemIds.json",
+        "debug_apIdsToKeys.json",
+        "debug_itemCounts.json",
+        "debug_locations.json",
+        "missingApLocaitons.txt",
+        "randoaudit.txt",
+        "hint_generator_log.txt",
+        "hint_log.txt",
+    };
 
     [RelayCommand]
     async Task Appearing()
@@ -46,7 +59,7 @@ public partial class SettingsViewModel : MyBaseViewModel
             SaveInjectorConfigIni();
         }
     }
-    
+
     void SaveSettings()
     {
         Settings.Default.IsDebug = IsDebug;
@@ -153,5 +166,39 @@ public partial class SettingsViewModel : MyBaseViewModel
         File.WriteAllLines(_injectorConfigIniPath, lines);
     }
 
+    [RelayCommand]
+    void ClearRoomHistory()
+    {
+        MainWindow.ShowMessage("Clear Room History?\n\nAre you sure you want to delete all saved room data? This action cannot be undone.", MessageNotificationType.YesNo, () => { 
+            if (!Directory.Exists(Path.Combine(App.Location, "activerooms")))
+                return;
+
+            Directory.Delete(Path.Combine(App.Location, "activerooms"), true);
+            Directory.CreateDirectory(Path.Combine(App.Location, "activerooms"));
+
+            MainWindow.ShowToast(new ToastInfo() { ToastType = ToastType.Success, Title = "Success", Detail = "Room history cleared successfully." });
+        });
+    }
+
+    [RelayCommand]
+    void ClearLogs()
+    {
+        MainWindow.ShowMessage("Clear All Logs?\n\nAre you sure you want to delete all log files? This action cannot be undone.", MessageNotificationType.YesNo, () => {
+            if (!Directory.Exists(Path.Combine(App.Location, "spoiler_logs")))
+                return;
+
+            Directory.Delete(Path.Combine(App.Location, "spoiler_logs"), true);
+            Directory.CreateDirectory(Path.Combine(App.Location, "spoiler_logs"));
+
+            foreach (string logFile in debugLogFiles)
+            {
+                string logFilePath = Path.Combine(App.Location, logFile);
+                if (File.Exists(logFilePath))
+                    File.Delete(logFilePath);
+            }
+
+            MainWindow.ShowToast(new ToastInfo() { ToastType = ToastType.Success, Title = "Success", Detail = "Logs cleared successfully." });
+        });
+    }
 
 }

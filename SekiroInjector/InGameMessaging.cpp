@@ -11,15 +11,15 @@
 #include "Utils.h"
 
 // =============================================================
-// Константы для наших кастомных текстов
+// Constants for custom text
 // =============================================================
 
-// ID строк в FMG, которые мы используем под свои хинты
+// FMG entry IDs used for custom hints
 static constexpr int kCustomSmallHintTextId = 15100001;
 static constexpr int kCustomBigHintHeaderId = 15100005;
 static constexpr int kCustomBigHintBodyTextId = 15113006;
 
-// Максимальная длина хранимого кастомного текста
+// Maximum length of stored custom text
 static constexpr size_t kMaxHintTextLen = 256;
 
 static wchar_t g_CustomSmallText[256] = L"";
@@ -35,7 +35,7 @@ static constexpr size_t BIG_HEADER_CAP_CHARS = 256;
 static constexpr size_t BIG_BODY_CAP_CHARS = 256;
 
 // =============================================================
-// Внутренние типы и функции игры
+// Internal game types and functions
 // =============================================================
 
 struct HintParamsA
@@ -59,45 +59,67 @@ struct HintState
 };
 static HintState g_HintState;
 
-// Адреса внутренних функций / указателей в sekiro.exe
-// (оставлены те, которые у тебя уже работали)
+// Addresses of internal functions and pointers in sekiro.exe
+// (retains the addresses that were already confirmed to work)
 constexpr uintptr_t HINT_BASEPTR_RVA = 0x00E15E80;  // ShowHintBox_Internal
 constexpr uintptr_t SMALL_HINT_FUNC_RVA = 0x00E15EE0;  // ShowSmallHintBoxSimple
 constexpr uintptr_t REMOVE_HINTBOX_RVA = 0x00E131F0;  // RemoveHintBox_Internal
+constexpr uintptr_t SHOW_TUTORIAL_TEXT_RVA = 0x00E15F40;
+constexpr uintptr_t DESTROY_TUTORIAL_RESULT_RVA = 0x00E13740;
 
-// Типы внутренних функций
+// Return object constructed by ShowTutorialText_Internal.
+// The vanilla EMEVD handler destroys it immediately after the call.
+struct TutorialCallResult
+{
+    void* vtable;
+    void* value;
+    void* owner;
+};
+
+static_assert(sizeof(TutorialCallResult) == 0x18);
+
+// Internal function types
 using ShowSmallHintBoxSimple_t = void(__fastcall*)(HintParamsA* params, int hintId, int textId);
 using ShowHintBox_Internal_t = void(__fastcall*)(HintParamsA* paramsA, void* paramsB);
 using RemoveHintBox_Internal_t = void(__fastcall*)(int* hintId);
+using ShowTutorialText_Internal_t = TutorialCallResult* (__fastcall*)(
+    TutorialCallResult* result,
+    int preTitleMessageId,
+    int titleMessageId,
+    int bodyMessageId,
+    int imageTextureId);
+using DestroyTutorialResult_t = void(__fastcall*)(TutorialCallResult* result);
 
-// Глобальные указатели на внутренние функции игры
+// Global pointers to internal game functions
 static ShowSmallHintBoxSimple_t g_ShowSmallHintBoxSimple = nullptr;
 static ShowHintBox_Internal_t   g_ShowHintBox_Internal = nullptr;
 static RemoveHintBox_Internal_t g_RemoveHintBox_Internal = nullptr;
+static ShowTutorialText_Internal_t g_ShowTutorialText_Internal = nullptr;
+static DestroyTutorialResult_t g_DestroyTutorialResult = nullptr;
 
 ////////////////////////////////////////////////////////////////
 
-// RVA заглушки ?ActionEventInfo?
+// RVA of the ?ActionEventInfo? placeholder
 constexpr uintptr_t kActionEventInfoRva = 0x2B957F8;
 
-// Сколько wchar-ов мы считаем безопасным писать в этот буфер
-constexpr size_t ACTION_STUB_CAPACITY = 64; // можно подправить при желании
+// Number of wchar_t elements considered safe to write to this buffer
+constexpr size_t ACTION_STUB_CAPACITY = 200; // Adjust if necessary
 
 void InGameMessaging_WriteActionStubText(const wchar_t* text)
 {
     if (!text)
         return;
 
-    // 1. Подготовим временную строку с ограничением по длине
+    // 1. Prepare a temporary string with a length limit
     std::wstring tmp(text);
 
-    // Гарантируем, что не пишем больше, чем помещается в буфер
+    // Ensure that the text does not exceed the destination buffer
     if (tmp.size() >= ACTION_STUB_CAPACITY)
     {
-        tmp.resize(ACTION_STUB_CAPACITY - 1); // оставляем место под '\0'
+        tmp.resize(ACTION_STUB_CAPACITY - 1); // Leave space for '\0'
     }
 
-    // 2. Получаем базу sekiro.exe
+    // 2. Get the base address of sekiro.exe
     HMODULE hMod = GetModuleHandleW(L"sekiro.exe");
     if (!hMod)
         return;
@@ -105,27 +127,27 @@ void InGameMessaging_WriteActionStubText(const wchar_t* text)
     uintptr_t base = reinterpret_cast<uintptr_t>(hMod);
     wchar_t* stubBuf = reinterpret_cast<wchar_t*>(base + kActionEventInfoRva);
 
-    // 3. Снимаем защиту страницы (скорее всего там RX / R)
+    // 3. Temporarily change the page protection (it is likely RX or R)
     SIZE_T bytes = ACTION_STUB_CAPACITY * sizeof(wchar_t);
     DWORD oldProtect = 0;
     if (!VirtualProtect(stubBuf, bytes, PAGE_READWRITE, &oldProtect))
         return;
 
-    // 4. Очищаем буфер и копируем строку
+    // 4. Clear the buffer and copy the string
     wmemset(stubBuf, 0, ACTION_STUB_CAPACITY);
     wcsncpy_s(stubBuf, ACTION_STUB_CAPACITY, tmp.c_str(), _TRUNCATE);
 
-    // 5. Возвращаем исходную защиту
+    // 5. Restore the original page protection
     DWORD dummy = 0;
     VirtualProtect(stubBuf, bytes, oldProtect, &dummy);
 
-    // Если хочешь лог:
+    // Optional logging:
     // Logf(L"[Hint] Wrote stub text at %p: \"%s\"", stubBuf, tmp.c_str());
 }
 
 ////////////////////////////////////////////////////////////////
 
-static int  g_BigHintPhase = 0; // 0=ждём header, 1=ждём body
+static int  g_BigHintPhase = 0; // 0 = waiting for header, 1 = waiting for body
 static CRITICAL_SECTION g_HintCs;
 static bool g_HintCsInit = false;
 
@@ -152,7 +174,7 @@ static size_t ProbeWideBufferLen(wchar_t* buf, size_t maxProbe = 256)
 #endif
         if (len == 0)
             return 0;
-        return len + 1; // с учётом '\0'
+        return len + 1; // Include the terminating '\0'
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -163,7 +185,7 @@ static size_t ProbeWideBufferLen(wchar_t* buf, size_t maxProbe = 256)
 static void OverwriteWideBuffer(
     wchar_t* dst,
     const wchar_t* src,
-    const char* tagForLog)   // чтобы в логе различать SMALL/BIG HEADER/BIG BODY
+    const char* tagForLog)   // Distinguishes SMALL/BIG HEADER/BIG BODY in the log
 {
     if (!dst || !src)
         return;
@@ -196,17 +218,17 @@ static void __fastcall Hook_HintFunc(void* rcx, void* rdx, void* r8, void* r9)
 {
     std::uint8_t* base = reinterpret_cast<std::uint8_t*>(rcx);
 
-    // поля в объекте по RCX
-    int32_t flag28 = *reinterpret_cast<int32_t*>(base + 0x28); // для small тут -1
-    int32_t smallId = *reinterpret_cast<int32_t*>(base + 0x2C); // id маленького хинта
+    // Object fields addressed through RCX
+    int32_t flag28 = *reinterpret_cast<int32_t*>(base + 0x28); // -1 for a small hint
+    int32_t smallId = *reinterpret_cast<int32_t*>(base + 0x2C); // Small hint ID
 
-    int32_t bigBody = *reinterpret_cast<int32_t*>(base + 0x40); // id текста (body) большого хинта
-    int32_t bigHeader = *reinterpret_cast<int32_t*>(base + 0x44); // id хедера большого хинта
+    int32_t bigBody = *reinterpret_cast<int32_t*>(base + 0x40); // Large hint body text ID
+    int32_t bigHeader = *reinterpret_cast<int32_t*>(base + 0x44); // Large hint header ID
 
     bool hasSmall = (smallId != -1);
     bool hasBig = (bigBody != -1 || bigHeader != -1);
 
-    // RESET: хинт исчез, всё в -1
+    // RESET: the hint disappeared and all IDs are -1
     if (!hasSmall && !hasBig)
     {
         if (g_HintState.smallActive || g_HintState.bigActive)
@@ -224,7 +246,7 @@ static void __fastcall Hook_HintFunc(void* rcx, void* rdx, void* r8, void* r9)
         g_HintState.bigBodyId = -1;
         g_HintState.bigActive = false;
     }
-    // маленький хинт
+    // Small hint
     else if (hasSmall && !hasBig)
     {
         g_HintState.smallTextId = smallId;
@@ -232,7 +254,7 @@ static void __fastcall Hook_HintFunc(void* rcx, void* rdx, void* r8, void* r9)
 
         Logf("[HintFunc] SMALL SHOW smallId=%d (flag28=%d)", smallId, flag28);
     }
-    // большой хинт (есть два id в конце)
+    // Large hint (the final two fields contain its IDs)
     else if (hasBig)
     {
         g_HintState.bigBodyId = bigBody;
@@ -247,7 +269,7 @@ static void __fastcall Hook_HintFunc(void* rcx, void* rdx, void* r8, void* r9)
 
 
 // =============================================================
-// Авто-скрытие хинта через 5 секунд
+// Automatically hide the hint after five seconds
 // =============================================================
 
 static volatile LONG g_LastHintTicket = 0;
@@ -261,7 +283,7 @@ DWORD WINAPI HintAutoHideThread(LPVOID param)
     if (myTicket != g_LastHintTicket)
         return 0;
 
-    // Скрываем наш клиентский хинт (id=0)
+    // Hide the client-created hint (ID 0)
     if (g_RemoveHintBox_Internal)
     {
         int id = 0;
@@ -289,7 +311,7 @@ static void StartHintAutoHideTimer()
 }
 
 // =============================================================
-// Вспомогательные функции установки кастомного текста
+// Helper functions for setting custom text
 // =============================================================
 
 void SetSmallHintText(const wchar_t* text)
@@ -299,7 +321,7 @@ void SetSmallHintText(const wchar_t* text)
     EnterCriticalSection(&g_HintCs);
 
     wcsncpy_s(g_CustomSmallText, text, _TRUNCATE);
-    g_HintState.smallTextId = kCustomSmallHintTextId;  // если нужно, но можно и игнорировать
+    g_HintState.smallTextId = kCustomSmallHintTextId;  // Optional state tracking
     g_HintState.smallActive = true;
 
     LeaveCriticalSection(&g_HintCs);
@@ -320,7 +342,7 @@ void SetBigHintBodyText(const wchar_t* text)
 }
 
 // =============================================================
-// Публичный API (то, чем ты пользуешься из других частей DLL)
+// Public API used by other parts of the DLL
 // =============================================================
 
 void InGameMessaging_ShowSmallHintBoxSimple(int textId)
@@ -341,7 +363,7 @@ void InGameMessaging_ShowSmallHintBoxSimple(int textId)
 
 void InGameMessaging_ShowSmallHintBox_ById(int textId)
 {
-    // Для простоты используем тот же простой вариант
+    // Reuse the same simple implementation
     InGameMessaging_ShowSmallHintBoxSimple(textId);
 }
 
@@ -359,7 +381,7 @@ void InGameMessaging_ShowHintBox_ById(int headerId, int textId)
     params.headerTextId = headerId;
     params.bodyTextId = textId;
 
-    // paramsB — это params + 0x08, как мы уже выяснили ранее
+    // paramsB is params + 0x08, as previously determined
     void* paramsB = reinterpret_cast<void*>(
         reinterpret_cast<std::uint8_t*>(&params) + 0x08
         );
@@ -369,6 +391,38 @@ void InGameMessaging_ShowHintBox_ById(int headerId, int textId)
     g_ShowHintBox_Internal(&params, paramsB);
 
     StartHintAutoHideTimer();
+}
+
+bool InGameMessaging_ShowTutorialText(
+    int preTitleMessageId,
+    int titleMessageId,
+    int bodyMessageId,
+    int imageTextureId)
+{
+    if (!g_ShowTutorialText_Internal || !g_DestroyTutorialResult)
+    {
+        Log("[InGameMessaging] ShowTutorialText: internal functions not ready");
+        return false;
+    }
+
+    TutorialCallResult result{};
+
+    Logf(
+        "[InGameMessaging] ShowTutorialText: preTitle=%d title=%d body=%d image=%d",
+        preTitleMessageId,
+        titleMessageId,
+        bodyMessageId,
+        imageTextureId);
+
+    g_ShowTutorialText_Internal(
+        &result,
+        preTitleMessageId,
+        titleMessageId,
+        bodyMessageId,
+        imageTextureId);
+
+    g_DestroyTutorialResult(&result);
+    return true;
 }
 
 void InGameMessaging_RemoveHintBox(int hintId)
@@ -408,22 +462,13 @@ void InGameMessaging_ShowHint(const wchar_t* text, int headerId = kCustomBigHint
     InGameMessaging_ShowHintBox_ById(headerId, kCustomSmallHintTextId);
 }
 
-// =============================================================
-// Помощники для пайпа (UTF-8 -> UTF-16)
-// =============================================================
-
-static std::wstring Utf8ToWide(const std::string& s)
+void InGameMessaging_ShowTutorialTextInternal(const wchar_t* text,int headerId = kCustomBigHintHeaderId)
 {
-    if (s.empty())
-        return {};
+    if (!text)
+        return;
 
-    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-    if (len <= 0)
-        return {};
-
-    std::wstring out(len, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &out[0], len);
-    return out;
+    InGameMessaging_WriteActionStubText(text);
+    InGameMessaging_ShowTutorialText(-1, kCustomBigHintHeaderId, kCustomSmallHintTextId, -1);
 }
 
 void InGameMessaging_HandlePipeMessage(const std::string& msg)
@@ -457,10 +502,28 @@ void InGameMessaging_HandlePipeMessage(const std::string& msg)
 
         InGameMessaging_ShowSmallHint(wide.c_str());
     }
+    else if (JsonIsType(msg, "show_tutorial_text"))
+    {
+        std::string utf8;
+        if (!JsonFieldToString(msg, "text", utf8))
+            return;
+
+        std::wstring wide = Utf8ToWide(utf8);
+        if (wide.empty())
+            return;
+        
+        std::wstring body = FixHintTextFromCSharp(wide);
+
+        int headerId;
+        if (!JsonFieldToInt(msg, "header_id", headerId))
+            return;
+
+        InGameMessaging_ShowTutorialTextInternal(body.c_str(), headerId);
+    }
 }
 
 // =============================================================
-// Инициализация (хуки + адреса внутренних функций)
+// Initialization (hooks and internal function addresses)
 // =============================================================
 
 bool InitInGameMessaging()
@@ -491,7 +554,7 @@ bool InitInGameMessaging()
 
     uintptr_t base = reinterpret_cast<uintptr_t>(hMod);
 
-    // Внутренние функции игры
+    // Internal game functions
     g_RemoveHintBox_Internal = reinterpret_cast<RemoveHintBox_Internal_t>(base + REMOVE_HINTBOX_RVA);
     Logf("[InGameMessaging] RemoveHintBox_Internal = %p", g_RemoveHintBox_Internal);
 
@@ -500,6 +563,12 @@ bool InitInGameMessaging()
 
     g_ShowSmallHintBoxSimple = reinterpret_cast<ShowSmallHintBoxSimple_t>(base + SMALL_HINT_FUNC_RVA);
     Logf("[InGameMessaging] ShowSmallHintBoxSimple = %p", g_ShowSmallHintBoxSimple);
+
+    g_ShowTutorialText_Internal = reinterpret_cast<ShowTutorialText_Internal_t>(base + SHOW_TUTORIAL_TEXT_RVA);
+    Logf("[InGameMessaging] ShowTutorialText_Internal = %p", g_ShowTutorialText_Internal);
+
+    g_DestroyTutorialResult = reinterpret_cast<DestroyTutorialResult_t>(base + DESTROY_TUTORIAL_RESULT_RVA);
+    Logf("[InGameMessaging] DestroyTutorialResult = %p", g_DestroyTutorialResult);
     
     Log("[InGameMessaging] TextMan::GetText hook installed");
 

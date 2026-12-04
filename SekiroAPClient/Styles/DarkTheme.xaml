@@ -54,4 +54,41 @@
 
     <BitmapImage x:Key="HeaderBackgroundImage" UriSource="/Images/ocean-header.dark.png"/>
     <BitmapImage x:Key="GrassBackgroundImage" UriSource="/Images/grass.dark.png"/>
+
+    <Color x:Key="apWhite">#F4FBFA</Color>
+    <Color x:Key="apBlack">#0B1012</Color>
+    <Color x:Key="apMagenta">#D979B0</Color>
+    <Color x:Key="apCyan">#62C4D3</Color>
+    <Color x:Key="apPlum">#B38AD4</Color>
+    <Color x:Key="apGreen">#72C982</Color>
+    <Color x:Key="apRed">#E97575</Color>
+    <Color x:Key="apBlue">#3D9CFF</Color>
+    <Color x:Key="apSalmon">#ED968B</Color>
+    <Color x:Key="apYellow">#E5C76B</Color>
+    <Color x:Key="apSlateBlue">#9994DB</Color>
+
+    <SolidColorBrush x:Key="apDefaultBrush"
+                     Color="{DynamicResource PrimaryTextDarkerColor}" />
+    <SolidColorBrush x:Key="apWhiteBrush"
+                     Color="{DynamicResource apWhite}" />
+    <SolidColorBrush x:Key="apBlackBrush"
+                     Color="{DynamicResource apBlack}" />
+    <SolidColorBrush x:Key="apMagentaBrush"
+                     Color="{DynamicResource apMagenta}" />
+    <SolidColorBrush x:Key="apCyanBrush"
+                     Color="{DynamicResource apCyan}" />
+    <SolidColorBrush x:Key="apPlumBrush"
+                     Color="{DynamicResource apPlum}" />
+    <SolidColorBrush x:Key="apGreenBrush"
+                     Color="{DynamicResource apGreen}" />
+    <SolidColorBrush x:Key="apRedBrush"
+                     Color="{DynamicResource apRed}" />
+    <SolidColorBrush x:Key="apBlueBrush"
+                     Color="{DynamicResource apBlue}" />
+    <SolidColorBrush x:Key="apSalmonBrush"
+                     Color="{DynamicResource apSalmon}" />
+    <SolidColorBrush x:Key="apYellowBrush"
+                     Color="{DynamicResource apYellow}" />
+    <SolidColorBrush x:Key="apSlateBlueBrush"
+                     Color="{DynamicResource apSlateBlue}" />
 </ResourceDictionary>

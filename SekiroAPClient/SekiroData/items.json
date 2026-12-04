@@ -1191,5 +1191,70 @@
     "code": 9410,
     "name": "Ashina Requisitions Whistle",
     "type": "archipelago"
+  },
+  {
+    "code": 3100,
+    "name": "Poison Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3101,
+    "name": "Burn Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3102,
+    "name": "Anti-heal Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3103,
+    "name": "Shadows Die Once Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3104,
+    "name": "Frailty Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3105,
+    "name": "Weakness Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3106,
+    "name": "Enfeeble Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3107,
+    "name": "Wooooooooooooooooo Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3108,
+    "name": "Broken Sword Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3109,
+    "name": "Lightning Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3110,
+    "name": "Dogs Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3111,
+    "name": "Grab Trap",
+    "type": "traps"
+  },
+  {
+    "code": 3112,
+    "name": "Woo Trap",
+    "type": "traps"
   }
 ]

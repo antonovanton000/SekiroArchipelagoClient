@@ -279,7 +279,16 @@ public class RandomizerAudit
             int value = ReadInt(row, "value", fallback: int.MinValue);
             int evFlag = ReadInt(row, "EventFlag", fallback: int.MinValue);
 
-            if (evFlag != info.EventFlagId)
+            if (IsOfferingBoxShop((int)info.LotId))
+            {
+                if (TryGetOfferingBoxPurchaseFlag((int)info.LotId, out int expectedShopFlag) && evFlag != expectedShopFlag)
+                {
+                    mismatch++;
+                    sw.WriteLine($"[SHOP][OFFERING-FLAG-MISMATCH] apLoc={info.LocationId} shopId={info.LotId} good={info.GoodId} expectedShopFlag={expectedShopFlag} stateFlag={info.EventFlagId} actualFlag={evFlag}");
+                    continue;
+                }
+            }
+            else if (evFlag != info.EventFlagId)
             {
                 mismatch++;
                 sw.WriteLine($"[SHOP][FLAG-MISMATCH] apLoc={info.LocationId} shopId={info.LotId} good={info.GoodId} expectedFlag={info.EventFlagId} actualFlag={evFlag}");
@@ -315,7 +324,9 @@ public class RandomizerAudit
 
         foreach (var info in state.ApLotMap)
         {
-            int actualFlag = info.IsShop
+            int actualFlag = info.IsShop && IsOfferingBoxShop((int)info.LotId)
+                ? info.EventFlagId
+                : info.IsShop
                 ? ReadEventFlagFromShop(shopParam, info)
                 : ReadEventFlagFromLot(itemLotParam, info);
 
@@ -406,6 +417,35 @@ public class RandomizerAudit
     private static int ExpectedArchipelagoFlag(ApLotEntry info)
     {
         return checked((info.IsShop ? 79_000_000 : 79_100_000) + (int)info.LocationId);
+    }
+
+    private static bool IsOfferingBoxShop(int shopId)
+    {
+        return shopId / 100 == 11005;
+    }
+
+    private static bool TryGetOfferingBoxPurchaseFlag(int shopId, out int eventFlag)
+    {
+        eventFlag = shopId switch
+        {
+            1100500 => 71102200,
+            1100501 => 71102210,
+            1100502 => 71102220,
+            1100503 => 71102230,
+            1100504 => 71102240,
+            1100505 => 71102250,
+            1100506 => 71102260,
+            1100507 => 71102270,
+            1100508 => 71102280,
+            1100509 => 71102290,
+            1100514 => 71102340,
+            1100515 => 71102350,
+            1100516 => 71102360,
+            1100517 => 71102370,
+            _ => -1,
+        };
+
+        return eventFlag > 0;
     }
 
     // ------------------------------------------------------------

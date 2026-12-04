@@ -190,6 +190,14 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                <Grid HorizontalAlignment="Right"
+                                      VerticalAlignment="Bottom"
+                                      Margin="0,0,10,20">
+                                    <TextBlock Style="{StaticResource SubHeaderTextBlockBlockStyle}">
+                                        <Run Text="Hint Points:" />
+                                        <Run Text="{Binding HintPoints}" />
+                                    </TextBlock>
+                                </Grid>
                             </Grid>
                         </TabItem>
                         <TabItem Header="Options"
@@ -303,11 +311,11 @@
                                                                      IsChecked="{Binding State.RoomRandomizerOptions.HeadlessSlowWalk}"
                                                                      Description="Removes the slow movement effect applied by Headless enemies"
                                                                      Margin="30,0,0,0" />
-                                        <c:RandoDisplayOptionControl Text="Shuffle Skills and Prosthetics Upgades"
+                                        <c:RandoDisplayOptionControl Text="Shuffle Skills and Prosthetics Upgrades"
                                                                      IsChecked="{Binding State.RoomRandomizerOptions.RandomSkills}"
                                                                      Description="Shuffle all skills within every Esoteric Text"
                                                                      Margin="30,0,0,0" />
-                                        <c:RandoDisplayOptionControl Text="Replace Esoteric Texts with direct sill drops"
+                                        <c:RandoDisplayOptionControl Text="Replace Esoteric Texts with direct skill drops"
                                                                      IsChecked="{Binding State.RoomRandomizerOptions.IsSkillsAsDrops}"
                                                                      Description="Esoteric Texts are replaced with direct skill unlocks."
                                                                      Margin="30,0,0,0" />
@@ -376,18 +384,30 @@
                                                Style="{StaticResource FlatTextBlockStyle}"
                                                Margin="0,0,0,5"
                                                VerticalAlignment="Top" />
-                                    <TextBox IsReadOnly="True"
-                                             IsReadOnlyCaretVisible="False"
-                                             TextWrapping="Wrap"
-                                             VerticalScrollBarVisibility="Auto"
-                                             Style="{StaticResource FlatTextBoxStyle}"
-                                             Text="{Binding LogText}"
-                                             VerticalContentAlignment="Top"
-                                             VerticalAlignment="Stretch"
-                                             TextChanged="TextBox_TextChanged"
-                                             Margin="0,30,0,10"
-                                             Background="{DynamicResource LogTextBoxBackgroundBrush}"
-                                             Foreground="{DynamicResource LogTextBoxForegroundBrush}" />
+                                    <icnt:ClippedBorder BorderThickness="1"
+                                                        BorderBrush="{DynamicResource BorderColorBrush}"
+                                                        CornerRadius="5"
+                                                        VerticalAlignment="Stretch"
+                                                        Background="{DynamicResource LogTextBoxBackgroundBrush}"
+                                                        Margin="0,30,0,10">
+                                        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      Padding="5"
+                                                      x:Name="logSV">
+                                            <ItemsControl ItemsSource="{Binding LogMessages}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Vertical" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="m:ClientLogMessage">
+                                                        <c:LogMessageItemControl LogMessage="{Binding }" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </icnt:ClippedBorder>
                                 </Grid>
                                 <StackPanel Grid.Row="2">
                                     <Grid>
@@ -475,30 +495,39 @@
                                                 Margin="0,0,1,1"
                                                 Width="80" />
                                     </Grid>
-                                    <StackPanel HorizontalAlignment="Left"
-                                                Orientation="Horizontal"
-                                                Margin="0,5,0,0">
-                                        <Button Content="help"
-                                                Style="{StaticResource FlatTextButtonStyle}"
-                                                Margin="0,0,10,0"
-                                                Command="{Binding SetDefaultCommandCommand}"
-                                                CommandParameter="!help" />
-                                        <Button Content="hint"
-                                                Style="{StaticResource FlatTextButtonStyle}"
-                                                Margin="0,0,10,0"
-                                                Command="{Binding SetDefaultCommandCommand}"
-                                                CommandParameter="!hint " />
-                                        <Button Content="remaining"
-                                                Style="{StaticResource FlatTextButtonStyle}"
-                                                Margin="0,0,10,0"
-                                                Command="{Binding SetDefaultCommandCommand}"
-                                                CommandParameter="!remaining" />
-                                        <Button Content="release"
-                                                Style="{StaticResource FlatTextButtonStyle}"
-                                                Margin="0,0,10,0"
-                                                Command="{Binding SetDefaultCommandCommand}"
-                                                CommandParameter="!release" />
-                                    </StackPanel>
+                                    <Grid Margin="0,5,0,0"
+                                          VerticalAlignment="Top">
+                                        <StackPanel HorizontalAlignment="Left"
+                                                    Orientation="Horizontal">
+                                            <Button Content="help"
+                                                    Style="{StaticResource FlatTextButtonStyle}"
+                                                    Margin="0,0,10,0"
+                                                    Command="{Binding SetDefaultCommandCommand}"
+                                                    CommandParameter="!help" />
+                                            <Button Content="hint"
+                                                    Style="{StaticResource FlatTextButtonStyle}"
+                                                    Margin="0,0,10,0"
+                                                    Command="{Binding SetDefaultCommandCommand}"
+                                                    CommandParameter="!hint "
+                                                    Click="HintCommand_Clicked" />
+                                            <Button Content="remaining"
+                                                    Style="{StaticResource FlatTextButtonStyle}"
+                                                    Margin="0,0,10,0"
+                                                    Command="{Binding SetDefaultCommandCommand}"
+                                                    CommandParameter="!remaining" />
+                                            <Button Content="release"
+                                                    Style="{StaticResource FlatTextButtonStyle}"
+                                                    Margin="0,0,10,0"
+                                                    Command="{Binding SetDefaultCommandCommand}"
+                                                    CommandParameter="!release" />
+                                        </StackPanel>
+                                        <Grid HorizontalAlignment="Right" Margin="0,5,0,0">
+                                            <TextBlock Style="{StaticResource SubHeaderTextBlockBlockStyle}">
+                                                <Run Text="Hint Points:" />
+                                                <Run Text="{Binding HintPoints}" />
+                                            </TextBlock>
+                                        </Grid>
+                                    </Grid>
                                 </StackPanel>
                             </Grid>
                         </TabItem>
@@ -598,7 +627,8 @@
                                              FontWeight="Bold" />
                                         <Run Foreground="{DynamicResource NotificationMutedTextBrush}"> found </Run>
                                         <Run Text="{Binding Item}"
-                                             FontWeight="Bold" />
+                                             FontWeight="Bold"
+                                             Foreground="{Binding ItemColorBrush}" />
                                     </TextBlock>
                                 </Grid>
 

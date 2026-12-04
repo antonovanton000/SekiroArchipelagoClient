@@ -322,6 +322,7 @@ namespace RandomizerCommon
 
             CopyLogosAndIcons(outPath, $@"{Dir}\Base\menu");
             CopySfx(outPath, $@"{Dir}\Base\sfx");
+            CopySound(outPath, $@"{Dir}\Base\sound");
             ClearGeneratedDirectory(outPath, "msg");
             CopyScripts(outPath, $@"{Dir}\Base\script");
             CopyAdditionalRegionLockMapFiles(outPath);
@@ -412,6 +413,12 @@ namespace RandomizerCommon
         void CopySfx(string outPath, string basePath)
         {
             var destPath = Path.Combine(outPath, "sfx");
+            CopyGeneratedDirectory(basePath, destPath);
+        }
+
+        void CopySound(string outPath, string basePath)
+        {
+            var destPath = Path.Combine(outPath, "sound");
             CopyGeneratedDirectory(basePath, destPath);
         }
 
@@ -596,7 +603,10 @@ namespace RandomizerCommon
             MaybeOverrideFromModDir(Emevds, name => $@"event\{name}.emevd.dcx", path => EMEVD.Read(path));
             List<string> missing = Locations.Keys.Concat(new[] { "common", "common_func" }).Except(Emevds.Keys).ToList();
             if (missing.Count != 0) throw new Exception($@"Missing emevds in dist\Base\basegame\event: {string.Join(", ", missing)}");
-            ApplyAdditionalRegionLockEmevdPatches();
+
+            Events events = new Events($@"{Dir}\Base\sekiro-common.emedf.json");
+            ApplyAdditionalRegionLockEmevdPatches(events);
+            AddTrapsEMEVDs(events);            
         }
 
         private Dictionary<string, T> LoadSekiroBaseAndAdditionalRegionLockFiles<T>(Func<string, T> reader, string subdir, string ext)
@@ -629,15 +639,200 @@ namespace RandomizerCommon
             return ret;
         }
 
-        private void ApplyAdditionalRegionLockEmevdPatches()
+        private void ApplyAdditionalRegionLockEmevdPatches(Events events)
         {
             if (!Sekiro || !useAdditionalRegionLocks) return;
-
-            Events events = new Events($@"{Dir}\Base\sekiro-common.emedf.json");
             PatchAshinaCastleBlockers(events);
             PatchAshinaReservoirBlockers(events);
             PatchAbandonedDungeonBlockers(events);
             PatchSenpouBlockers(events);
+            PatchSecondInvasionOpenDoors(events);
+            AddHintStatuePatches(events);
+        }
+
+
+
+
+        private static readonly (int EventId, int RequiredGoodId, int UnlockFlag, int RemoveGoodId)[] KeyItemFlagEvents =
+        {
+            (8800, 2310, 61101101, 20000),
+            (8801, 9010, 61101102, 20001),
+            (8802, 9403, 61101103, 20002),
+            (8803, 9410, 61101104, 20003),
+            (8804, 9409, 61101105, 20004),
+            (8805, 9407, 61101106, 20005),
+            (8806, 9408, 61101107, 20006),
+            (8807, 9406, 61101108, 20007),
+            (8808, 9405, 61101109, 20008),
+            (8809, 2400, 61101110, 20009),
+            (8810, 2500, 61101111, 20010),
+            (8811, 2501, 61101112, 20011),
+            (8812, 2502, 61101113, 20012),
+            (8813, 2420, 61101114, 20013),
+            (8814, 9011, 61101115, 20014),
+            (8815, 9404, 61101116, 20015),
+            (8816, 9000, 61101117, 20016),
+        };
+
+        private void AddHintStatuePatches(Events events)
+        {
+            EMEVD emevd = RequireEmevd("m11_00_00_00");
+            EMEVD.Event init = RequireEvent(emevd, 0);
+
+            AddInstructionIfMissing(init, events.ParseAdd("Initialize Common Event (20006041, 1100990, 1101639)"));
+            AddInstructionIfMissing(init, events.ParseAdd("Initialize Common Event (20005850, 1100990)"));
+            AddInstructionIfMissing(init, events.ParseAdd("Set Event Flag (61100990, 0)"));
+            AddInstructionIfMissing(init, events.ParseAdd("Initialize Event (0, 11000099)"));
+
+            AddEventIfMissing(emevd, events, 11000099, EMEVD.Event.RestBehaviorType.Restart, new[]
+            {
+                "IF Action Button (0, 1100990, 1101639)",
+                "Force Animation Playback (10000, 710310, 0, 1, 1, 0, 1)",
+                "Set Event Flag (61100990, 1)",
+                "IF Event Flag (0, 0, 0, 61100990)",
+                "Force Animation Playback (10000, 710330, 0, 0, 0, 0, 1)",
+                "END Unconditionally (1)",
+            });
+
+            emevd = RequireEmevd("common");
+            init = RequireEvent(emevd, 0);
+            foreach ((int eventId, int requiredGoodId, int unlockFlag, int removeGoodId) in KeyItemFlagEvents)
+            {
+                AddInstructionIfMissing(init, events.ParseAdd($"Initialize Event (0, {eventId})"));
+
+                AddEventIfMissing(
+                    emevd,
+                    events,
+                    eventId,
+                    EMEVD.Event.RestBehaviorType.Restart,
+                    new[]
+                    {
+                $"IF Player Has/Doesn't Have Item (0, 3, {requiredGoodId}, 1)",
+                $"Set Event Flag ({unlockFlag}, 1)",
+                $"Remove Item From Player (3, {removeGoodId}, 1)",
+                    });
+            }
+
+        }
+
+        private void AddTrapsEMEVDs(Events events)
+        {
+            EMEVD emevd = RequireEmevd("common");
+            EMEVD.Event init = RequireEvent(emevd, 0);
+            for (int i = 0; i <= 9; i++)
+            {
+                AddInitializeEventIfMissing(init, 990500 + i);
+            }
+
+            AddEventIfMissing(emevd, events, 990500, EMEVD.Event.RestBehaviorType.Restart, BuildTrapWithVFX(3100, 9042, 650631)); //Poison
+            AddEventIfMissing(emevd, events, 990501, EMEVD.Event.RestBehaviorType.Restart, BuildTrapWithVFX(3101, 9126, 670281)); //Burn
+            AddEventIfMissing(emevd, events, 990502, EMEVD.Event.RestBehaviorType.Restart, BuildTrapWithVFX(3102, 9503, 650651)); //Anti heal
+            AddEventIfMissing(emevd, events, 990503, EMEVD.Event.RestBehaviorType.Restart, BuildRedEyesTrap(3103, 3052, 310461, 310462)); //Red Eyes
+            AddEventIfMissing(emevd, events, 990504, EMEVD.Event.RestBehaviorType.Restart, BuildTrapEvent(3104, 3362)); //Frailty
+            AddEventIfMissing(emevd, events, 990505, EMEVD.Event.RestBehaviorType.Restart, BuildTrapWithVFX(3105, 3532, 613499)); //One Damage
+            AddEventIfMissing(emevd, events, 990506, EMEVD.Event.RestBehaviorType.Restart, BuildEnfeebleTrap(3106));
+            AddEventIfMissing(emevd, events, 990507, EMEVD.Event.RestBehaviorType.Restart, BuildWooTrap(3107));
+            AddEventIfMissing(emevd, events, 990508, EMEVD.Event.RestBehaviorType.Restart, BuildTrapWithVFX(3108, 108901, 610802, 2)); //No sword
+            AddEventIfMissing(emevd, events, 990509, EMEVD.Event.RestBehaviorType.Restart, BuildLightningTrap(3109));
+        }
+
+        private string[] BuildTrapEvent(int goodId, int spEffectId)
+        {
+            return new string[]
+            {
+                $"IF Player Has/Doesn't Have Item (0, 3, {goodId}, 1)",
+                $"Remove Item From Player (3, {goodId}, 1)",                
+                "Set SpEffect (10000, 3050)",
+                "Set SpEffect (10000, 9800)",
+                "WAIT Fixed Time (Seconds) (0.5)",
+                $"Set SpEffect (10000, {spEffectId})",
+                "END Unconditionally (1)",
+            };
+        }
+
+        private string[] BuildTrapWithVFX(int goodId, int speffectId, int vfxId, int dummyPollyId = 10)
+        {
+            return new string[]
+            {
+                $"IF Player Has/Doesn't Have Item (0, 3, {goodId}, 1)",
+                $"Remove Item From Player (3, {goodId}, 1)",
+                $"Spawn Oneshot SFX (2, 10000, {dummyPollyId}, {vfxId})",
+                "WAIT Fixed Time (Seconds) (0.5)",
+                $"Set SpEffect (10000, {speffectId})",
+                "END Unconditionally (1)",
+            };
+        }
+
+        private string[] BuildRedEyesTrap(int goodId, int speffectId, int vfxId1, int vfxId2)
+        {
+            return new string[]
+            {
+                $"IF Player Has/Doesn't Have Item (0, 3, {goodId}, 1)",
+                $"Remove Item From Player (3, {goodId}, 1)",
+                $"Spawn Oneshot SFX (2, 10000, 220, {vfxId1})",
+                $"Spawn Oneshot SFX (2, 10000, 220, {vfxId2})",
+                "WAIT Fixed Time (Seconds) (0.5)",
+                $"Set SpEffect (10000, {speffectId})",
+                "END Unconditionally (1)",
+            };
+        }
+
+        private string[] BuildEnfeebleTrap(int goodId)
+        {
+            return new string[]
+            {
+                $"IF Player Has/Doesn't Have Item (0, 3, {goodId}, 1)",
+                $"Remove Item From Player (3, {goodId}, 1)",
+                "WAIT Fixed Time (Seconds) (1)",
+                "IF Player Swim State (-1, 0)",
+                "IF Player Swim State (-1, 1)",
+                "IF Condition Group (0, 0, -1)",
+                $"Spawn Oneshot SFX (2, 10000, 20, 613005)",
+                "WAIT Fixed Time (Seconds) (0.5)",
+                $"Set SpEffect (10000, 9622)",
+                "END Unconditionally (1)",
+            };
+        }
+
+        private string[] BuildWooTrap(int goodId)
+        {
+            return new string[]
+            {
+                $"IF Player Has/Doesn't Have Item (0, 3, {goodId}, 1)",
+                $"Remove Item From Player (3, {goodId}, 1)",
+                "WAIT Fixed Time (Seconds) (1)",
+                "Play SE (10000, 1, 9990)",
+                "WAIT Fixed Time (Seconds) (1)",
+                "END Unconditionally (1)"
+            };
+        }
+        private string[] BuildLightningTrap(int goodId)
+        {
+            return new string[]
+            {
+                $"IF Player Has/Doesn't Have Item (0, 3, {goodId}, 1)",
+                $"Remove Item From Player (3, {goodId}, 1)",
+                "Spawn Oneshot SFX (2, 10000, 2, 811411)",
+                "WAIT Fixed Time (Seconds) (0.5)",
+                "Set SpEffect (10000, 9450)",
+                "Set SpEffect (10000, 9451)",
+                "Set SpEffect (10000, 9416)",
+                "END Unconditionally (1)"
+            };
+        }
+
+        private void PatchSecondInvasionOpenDoors(Events events)
+        {
+            EMEVD emevd = RequireEmevd("common");
+            EMEVD.Event init = RequireEvent(emevd, 0);
+            AddInitializeEventIfMissing(init, 11995555);
+            AddEventIfMissing(emevd, events, 11995555, EMEVD.Event.RestBehaviorType.Default, new[]
+            {
+                "IF Event Flag (0, 1, 0, 8302)",
+                "Set Event Flag (61110696, 1)",
+                "Set Event Flag (61110989, 1)",             
+                "END Unconditionally (0)",
+            });
         }
 
         private void PatchAshinaCastleBlockers(Events events)

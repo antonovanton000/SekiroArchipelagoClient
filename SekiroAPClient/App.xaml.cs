@@ -5,6 +5,7 @@ using SekiroAPClient.Properties;
 using System.Configuration;
 using System.Data;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Windows;
@@ -37,6 +38,12 @@ namespace SekiroAPClient
             {
                 Settings.Default.IsDebug = true;
                 Settings.Default.Save();
+            }
+
+            var activeroomsdirpath = Path.Combine(Location, "activerooms");
+            if (!Directory.Exists(activeroomsdirpath))
+            {
+                Directory.CreateDirectory(activeroomsdirpath);
             }
 
             var assembly = Assembly.GetExecutingAssembly();

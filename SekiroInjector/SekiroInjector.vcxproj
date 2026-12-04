@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -147,8 +147,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Core.h" />
+    <ClInclude Include="DeathDetection.h" />
     <ClInclude Include="EndingDetector.h" />
     <ClInclude Include="framework.h" />
+    <ClInclude Include="HintHelper.h" />
     <ClInclude Include="InGameMessaging.h" />
     <ClInclude Include="ItemHooks.h" />
     <ClInclude Include="libs\Imgui\backends\imgui_impl_dx11.h" />
@@ -177,8 +179,10 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Core.cpp" />
+    <ClCompile Include="DeathDetection.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="EndingDetector.cpp" />
+    <ClCompile Include="HintHelper.cpp" />
     <ClCompile Include="InGameMessaging.cpp" />
     <ClCompile Include="ItemHooks.cpp" />
     <ClCompile Include="libs\Imgui\backends\imgui_impl_dx11.cpp">
@@ -229,4 +233,12 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <ItemGroup>
+    <ClInclude Include="GoodsDescription.h" />
+    <ClCompile Include="GoodsDescription.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="MenuEventText.h" />
+    <ClCompile Include="MenuEventText.cpp" />
+  </ItemGroup>
 </Project>

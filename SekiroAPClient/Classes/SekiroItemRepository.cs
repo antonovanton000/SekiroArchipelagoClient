@@ -24,4 +24,7 @@ public static class SekiroItemRepository
 
         return JsonSerializer.Deserialize<List<RawSekiroItem>>(json, options) ?? [];
     }
+
+    public static string GetItemName(int goodId) => LoadItems().FirstOrDefault(i => i.code == goodId)?.name ?? "unknown";
+    
 }

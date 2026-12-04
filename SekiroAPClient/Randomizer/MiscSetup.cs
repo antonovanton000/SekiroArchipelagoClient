@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using SoulsIds;
 using SoulsFormats;
 using static SoulsIds.Events;
+using SekiroAPClient.Randomizer;
 
 namespace RandomizerCommon
 {
@@ -342,6 +343,11 @@ namespace RandomizerCommon
                 PatchEarlyReqCommonEvents(game, events);
             }
 
+            if (opt["trap_enabled"])
+            {
+                SpEffectCustomizer.AdjustDurration(game, opt);
+            }
+
             // Slowless slow walk
             if (opt["headlesswalk"]) deleteEvents.Add(20005431);
 
@@ -379,8 +385,63 @@ namespace RandomizerCommon
                     }
                 }
             }
-                       
+
+            //remove Fujioka's notes popup
+            deleteEvents.Add(470);
+
+            //Patch Owl dialoge
+            PatchOwlTalk(game, opt);
+            
+            //x2 item replaces two scales in Mibu shop
+            AddTwoScalesScript(game, events);
         }
+
+
+        private static void AddTwoScalesScript(GameData game,Events events)
+        {            
+            if (!game.Emevds.TryGetValue("common", out EMEVD common))
+            {
+                throw new Exception("Missing common emevd required for earlyreq-disabled patch");
+            }
+
+            EMEVD.Event init = RequireEvent(common, 0, "carps-scales");            
+            AddInstructionIfMissing(init, events.ParseAdd("Initialize Event (0, 999800)"));
+            AddEventIfMissing(common, events, 999800, EMEVD.Event.RestBehaviorType.Default, new[]
+            {
+                $"IF Player Has/Doesn't Have Item (0, 3, 10001, 1)",
+                "Award Item Lot (80000000)",
+                $"Remove Item From Player (3, 10001, 1)",
+                "END Unconditionally (1)",
+            });
+
+        }
+
+        private static void PatchOwlTalk(GameData game, RandomizerOptions opt)
+        {
+            bool isShura = opt["isgoalshura"];
+
+            if (!game.Talk.TryGetValue("m11_01_00_00", out var talks)
+                || !talks.TryGetValue("t111120", out var owl)
+                || !owl.StateGroups.TryGetValue(2147483618, out var states))
+            {
+                throw new Exception("Missing Owl dialogue required for the ending choice patch");
+            }
+
+            // Keep the original answer IDs and transitions in both choice menus.
+            int excludedAnswer = isShura ? 2 : 1;
+            foreach (long stateId in new long[] { 2, 8 })
+            {
+                if (!states.TryGetValue(stateId, out var state)
+                    || state.EntryCommands.RemoveAll(command =>
+                        command.CommandBank == 1 && command.CommandID == 19
+                        && command.Arguments.Count == 3
+                        && AST.DisassembleExpression(command.Arguments[0]).AsInt() == excludedAnswer) != 1)
+                {
+                    throw new Exception($"Could not patch Owl ending choice in state {stateId}");
+                }
+            }
+        }
+
 
         private static void AddEarlyReqNewShopRows(GameData game)
         {
@@ -586,6 +647,15 @@ namespace RandomizerCommon
             ev.Instructions.Add(instruction);
         }
 
+        private static void AddEventIfMissing(EMEVD emevd, Events events, long eventId, EMEVD.Event.RestBehaviorType restBehavior, IEnumerable<string> commands)
+        {
+            if (emevd.Events.Any(e => e.ID == eventId)) return;
+
+            EMEVD.Event ev = new EMEVD.Event(eventId, restBehavior);
+            ev.Instructions.AddRange(commands.Select(events.ParseAdd));
+            emevd.Events.Add(ev);
+        }
+
         private static bool InstructionMatches(EMEVD.Instruction left, EMEVD.Instruction right)
         {
             return left.Bank == right.Bank
@@ -606,24 +676,48 @@ namespace RandomizerCommon
 
         private static void AddEnglishFallbackText(GameData game)
         {
-            int[] goodsFallbackIds = { 9406, 9407, 9408, 9409, 9410 };
-            int[] eventFallbackIds = { 12000003, 12000004, 12000005, 12000006, 12000007, 12000008, 10010154, 10010155, 10010156, 10010157, 10010186, 10010187, 10010188, 10010189 };
+            int[] goodsFallbackIds = { 9406, 9407, 9408, 9409, 9410, 3100, 3101, 3102, 3103,3104,3105,3106,3107,3108, 3109,20000,20001,20002,20003,20004,20005,20006,20007,20008,20009,20010,20011,20012,20013,20014,20015,20016,10001 };
+            int[] notesFallbackIds = { 9205, 9512, 9216, 9220, 9020, 9207, 9208, 9219, 9218,9226, 9214, 9217 };
+            int[] notesEventsFallbackIds = { 12000000, 12000331, 12000021, 12000011, 12000341, 12000285, 12000311, 12000291 };
+            int[] eventFallbackIds = { 12000003, 12000004, 12000005, 12000006, 12000007, 12000008, 10010154, 10010155, 10010156, 10010157, 10010186, 10010187, 10010188, 10010189, 10021034, 19990021, 19990023 };
+            int[] hintEventItemsIds1 = { 19990001, 19990002, 19990003, 19990004, 19990005, 19990006, 19990007, 19990008, 19990009, 19990010, 19990011, 19990012, 19990013, 19990014, 19990015, 19990016, 19990017 };
+            int[] hintEventItemsIds2 = { 20090001, 20090002, 20090003, 20090004, 20090005, 20090006, 20090007, 20090008, 20090009, 20090010, 20090011, 20090012, 20090013, 20090014, 20090015, 20090016, 20090017 };
+            int[] npcIds = { 990990 };
 
             foreach (Dictionary<string, FMG> langFmgs in game.OtherItemFMGs.Values)
             {
                 CopyMissingFmgEntries(game.ItemFMGs, langFmgs, goodsFallbackIds);
+                //CopyMissingFmgEntries(game.ItemFMGs, langFmgs, notesFallbackIds, true);                
+                CopyNPCNames(game.ItemFMGs, langFmgs, npcIds);
             }
 
             foreach (Dictionary<string, FMG> langFmgs in game.OtherMenuFMGs.Values)
             {
                 CopyMissingFmgEntries(game.MenuFMGs, langFmgs, eventFallbackIds);
+                CopyMissingFmgEntries(game.MenuFMGs, langFmgs, notesEventsFallbackIds, true);
+                CopyMissingFmgEntries(game.MenuFMGs, langFmgs, hintEventItemsIds1);
+                CopyMissingFmgEntries(game.MenuFMGs, langFmgs, hintEventItemsIds2);
             }
+
+        }
+
+        private static void CopyNPCNames(Dictionary<string, FMG> englishFmgs,
+            Dictionary<string, FMG> targetFmgs,
+            IEnumerable<int> ids)
+        {
+            foreach (var id in ids)
+            {
+                var name = englishFmgs["NPC名"][id];
+                targetFmgs["NPC名"][id] = name;
+            }
+
         }
 
         private static void CopyMissingFmgEntries(
             Dictionary<string, FMG> englishFmgs,
             Dictionary<string, FMG> targetFmgs,
-            IEnumerable<int> ids)
+            IEnumerable<int> ids,
+            bool forceRewrite = false)
         {
             foreach (KeyValuePair<string, FMG> entry in englishFmgs)
             {
@@ -633,8 +727,11 @@ namespace RandomizerCommon
                 foreach (int id in ids)
                 {
                     string englishText = entry.Value[id];
-                    if (string.IsNullOrEmpty(englishText) || !string.IsNullOrEmpty(targetFmg[id]))
-                        continue;
+                    if (!forceRewrite)
+                    {
+                        if (string.IsNullOrEmpty(englishText) || !string.IsNullOrEmpty(targetFmg[id]))
+                            continue;
+                    }
 
                     targetFmg[id] = englishText;
                 }

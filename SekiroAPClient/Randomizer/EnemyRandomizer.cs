@@ -2775,7 +2775,14 @@ namespace RandomizerCommon
                             else throw new Exception($"Can't find event {callee} with {t.Type} template");
                         }
 
-                        bool forceRemove = false;
+                        // SSI's final deathblow conflicts with Owl's phase-transition command.
+                        bool removeSsiOwlTransition = game.Sekiro && callee == 11115870
+                            && revMapping.TryGetValue(1110850, out int owlReplacement) && owlReplacement == 1120860;
+                        // Guardian Ape has its own phase transition (20000 / AI 51000100).
+                        // Owl's 506000 command and 200051 effect interrupt that transition too.
+                        bool removeGuardianApeOwlTransition = game.Sekiro && callee == 11115870
+                            && revMapping.TryGetValue(1110850, out int apeReplacement) && apeReplacement == 1700800;
+                        bool forceRemove = removeSsiOwlTransition || removeGuardianApeOwlTransition;
                         foreach (var copy in eventCopies)
                         {
                             (int entity, int target, EMEVD.Event e2, EnemyTemplate t) = copy;

@@ -5,15 +5,6 @@
 #include "Core.h" 
 #include "SekiroGame.h"
 
-bool IsEventFlagOn(uint32_t flagId)
-{
-    bool value = false;
-    if (!GetEventFlagSafe(flagId, value))
-        return false;
-
-    return value;
-}
-
 // -----------------------------------------------------------------------------
 // Ending detector internals
 // -----------------------------------------------------------------------------

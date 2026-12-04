@@ -1,10 +1,11 @@
-﻿using Archipelago.MultiClient.Net;
+using Archipelago.MultiClient.Net;
 using Archipelago.MultiClient.Net.Models;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RandomizerCommon;
 using SekiroAPClient.Models;
+using SekiroAPClient.Randomizer;
 using SoulsFormats;
 using SoulsIds;
 using System;
@@ -90,7 +91,7 @@ public partial class RandomizerHelper : ObservableObject
         return publishedDist;
     }
 
-    public async Task<ApRandomizationState?> RandomizeArchipelago(ArchipelagoSession session, bool keepHistory = false, bool disableEnemyRando = false)
+    public async Task<ApRandomizationState?> RandomizeArchipelago(ArchipelagoSession session, bool keepHistory = false, bool disableEnemyRando = false, string? roomPassword = null)
     {
         if (IsBusy) return null;
         ErrorMessage = "";
@@ -115,13 +116,11 @@ public partial class RandomizerHelper : ObservableObject
         var itemCounts = ((JObject)slotData["itemCounts"]).ToObject<Dictionary<string, int>>()
             .ToDictionary(entry => long.Parse(entry.Key), entry => entry.Value);
 
-        var json = slotData["options"].ToString();
-
         try
         {
             CheckVersionRange(slotData);
         }
-        catch(Exception ex)
+        catch (Exception ex)
         {
             SetError(ex.Message);
             HasVersionMismatch = true;
@@ -164,9 +163,9 @@ public partial class RandomizerHelper : ObservableObject
         }
 
         if (disableEnemyRando)
-        {            
+        {
             Options["enemy"] = false;
-            Options["bosses"] = false; 
+            Options["bosses"] = false;
             Options["minibosses"] = false;
             Options["enemies"] = false;
             Options["headlessmove"] = false;
@@ -180,15 +179,6 @@ public partial class RandomizerHelper : ObservableObject
 
         State = await Task.Factory.StartNew(() =>
         {
-            if (!keepHistory)
-            {
-                var oldLocalStoragePath = Path.Combine(App.Location, "randomizer", "localItemsStore.json");
-                if (File.Exists(oldLocalStoragePath))
-                {
-                    File.Delete(oldLocalStoragePath);
-                }
-            }
-
             ApRandomizationState state = null;
             string spoilerLogDir = Path.Combine(App.Location, "spoiler_logs");
             Directory.CreateDirectory(spoilerLogDir);
@@ -212,7 +202,7 @@ public partial class RandomizerHelper : ObservableObject
                 }
                 Console.WriteLine();
                 for (int i = 0; i < 50; i++) Console.WriteLine();
-                
+
                 Events events = new Events($@"{game.Dir}\Base\sekiro-common.emedf.json");
                 EventConfig eventConfig;
                 using (var reader = File.OpenText($@"{game.Dir}\Base\events.txt"))
@@ -631,7 +621,57 @@ public partial class RandomizerHelper : ObservableObject
                     skills.RandomizeTrees(new Random(seed + 2), perm, split);
                 }
 
+                var hintPlacements = InGameHintPlacementBuilder.PreparePlacements(
+                    locations, apLocationToSlotKey, data, anns);
+                var noteHints = InGameHintGenerator.Generate(
+                    session.RoomState.Seed, session.ConnectionInfo.Slot,
+                    session.Players.ActivePlayer.Name, hintPlacements, session.Locations.AllLocations);
+
+                foreach (var hint in noteHints)
+                {
+                    game.MenuFMGs["イベントテキスト"][hint.NoteId] = hint.Text;
+                }
+
+                if (App.IsDeveloperMode)
+                {
+                    var locationsById = locations.ToDictionary(location => location.LocationId);
+                    var hintJson = JsonConvert.SerializeObject(noteHints.Select(hint => new
+                    {
+                        hint.NoteId,
+                        hint.Region,
+                        Kind = hint.Kind.ToString(),
+                        Detail = hint.Detail.ToString(),
+                        hint.RecipientSlots,
+                        hint.EvidenceLocationIds,
+                        Items = hint.EvidenceLocationIds
+                            .Where(_ => hint.Kind != InGameHintGenerator.HintKind.Empty)
+                            .Select(id => locationsById[id])
+                            .Select(item => new
+                            {
+                                item.ItemId,
+                                item.ItemName,
+                                RecipientSlot = item.Player.Slot,
+                                RecipientName = item.Player.Name,
+                                item.LocationId,
+                                item.LocationName
+                            }).ToArray(),
+                        hint.Text
+                    }), Formatting.Indented);
+                    File.WriteAllText("hint_generator_log.txt", hintJson);
+                }
+
                 MiscSetup.SekiroCommonPass(game, events, Options);
+                //Add two lots with scales to sell only one pack with x2 scales
+                if (!forcedShopQuantities.ContainsKey(1500006))
+                    forcedShopQuantities.Add(1500006, 1);
+                else
+                    forcedShopQuantities[1500006] = 1;
+                
+                if (!forcedShopQuantities.ContainsKey(1500056))
+                    forcedShopQuantities.Add(1500056, 1);
+                else
+                    forcedShopQuantities[1500056] = 1;
+
                 RestoreForcedShopQuantities(game, forcedShopQuantities);
                 SetStatus("Writing game files");
                 game.SaveSekiro(outPath);
@@ -644,19 +684,26 @@ public partial class RandomizerHelper : ObservableObject
                     ServerAddress = session.Socket.Uri.ToString(),
                     RoomName = "",
                     SlotName = session.ConnectionInfo.Slot.ToString(),
+                    PlayerName = session.Players.ActivePlayer.Name,
                     Game = session.ConnectionInfo.Game,
                     Seed = session.RoomState.Seed,
+                    Password = roomPassword,
                     LocalSeed = seed,
                     ApLotMap = apLotMap
                 };
                 SaveRoomOptions(state);
                 var json = JsonConvert.SerializeObject(state, Formatting.Indented);
-                var path = Path.Combine(App.Location, "ap_randomization_state.json");
+                var path = Path.Combine(App.Location, "activerooms", $"{session.RoomState.Seed}_{session.Players.ActivePlayer.Slot}_state.json");
                 File.WriteAllText(path, json, Encoding.UTF8);
-                if (File.Exists(Path.Combine(App.Location, "randomizer\\localItemsStore.json")))
+                if (!keepHistory)
                 {
-                    File.Delete(Path.Combine(App.Location, "randomizer\\localItemsStore.json"));
+                    if (File.Exists(Path.Combine(App.Location, "activerooms", $"{session.RoomState.Seed}_{session.Players.ActivePlayer.Slot}_items_store.json")))
+                    {
+                        File.Delete(Path.Combine(App.Location, "activerooms", $"{session.RoomState.Seed}_{session.Players.ActivePlayer.Slot}_items_store.json"));
+                    }
                 }
+                File.WriteAllText(Path.Combine(App.Location, "randomizer", "current_seed"), $"{session.RoomState.Seed}_{session.Players.ActivePlayer.Slot}");
+
                 if (Properties.Settings.Default.IsDebug)
                 {
 
@@ -1004,6 +1051,8 @@ public partial class RandomizerHelper : ObservableObject
         if (forcedShopQuantities.Count == 0)
             return;
 
+
+
         var shops = game.Param("ShopLineupParam");
         int fixedRows = 0;
 
@@ -1089,7 +1138,7 @@ public partial class RandomizerHelper : ObservableObject
     {
         var opt = new RandomizerOptions();
         if (archiOptions["enemy_randomizer"] == 1)
-        {            
+        {
             opt["enemy"] = true;
             opt["bosses"] = archiOptions.ContainsKey("randomize_bosses") ? archiOptions["randomize_bosses"] == 1 : true;
             opt["minibosses"] = archiOptions.ContainsKey("randomize_minibosses") ? archiOptions["randomize_minibosses"] == 1 : true;
@@ -1108,6 +1157,16 @@ public partial class RandomizerHelper : ObservableObject
         opt["splitskills"] = archiOptions["replace_esoteric_texts_with_skills"] == 1;
         opt["openstart"] = false;
         opt["additional_region_locks"] = archiOptions["additional_region_locks"] == 1;
+        opt["trap_enabled"] = archiOptions["trap_difficulty"] != 0;
+        if (opt["trap_enabled"])
+        {
+            opt["trap_easy"] = archiOptions["trap_difficulty"] == 1;
+            opt["trap_medium"] = archiOptions["trap_difficulty"] == 2;
+            opt["trap_hard"] = archiOptions["trap_difficulty"] == 3;
+            opt["trap_nightmare"] = archiOptions["trap_difficulty"] == 4;
+        }
+
+        opt["isgoalshura"] = archiOptions["goal_option"] == 1;
         return opt;
     }
 

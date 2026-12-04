@@ -117,9 +117,10 @@ public partial class DebugViewModel : MyBaseViewModel
         pipeServer.ItemReceived += PipeServer_ItemReceived;
         pipeServer.ConnectionChanged += PipeServer_ConnectionChanged;
         pipeServer.MessageReceived += PipeServer_MessageReceived;
+        pipeServer.HintStarted += PipeServer_HintStarted;
         (App.Current.MainWindow as MainWindow).frame.Navigating += Frame_Navigating;
     }
-
+   
     private void Frame_Navigating(object sender, System.Windows.Navigation.NavigatingCancelEventArgs e)
     {
         if (e.NavigationMode == System.Windows.Navigation.NavigationMode.Back)
@@ -130,6 +131,7 @@ public partial class DebugViewModel : MyBaseViewModel
             pipeServer.ItemReceived -= PipeServer_ItemReceived;
             pipeServer.ConnectionChanged -= PipeServer_ConnectionChanged;
             pipeServer.MessageReceived -= PipeServer_MessageReceived;
+            pipeServer.HintStarted -= PipeServer_HintStarted;
         }
     }
 
@@ -165,6 +167,15 @@ public partial class DebugViewModel : MyBaseViewModel
     }
 
     [RelayCommand]
+    void ShowTutorialBox()
+    {
+        if (string.IsNullOrEmpty(HintText))
+            return;
+
+        pipeServer.SendShowTutorialText(HintText);
+    }
+
+    [RelayCommand]
     void KillPlayer()
     {
         pipeServer.SendKillPlayer();
@@ -192,7 +203,9 @@ public partial class DebugViewModel : MyBaseViewModel
             11500001,
             11700000,
             11700002,
-            11000000
+            11000000,
+            11100003,
+            11100004
         };
 
         foreach (var flag in areaIdolFlags)
@@ -282,5 +295,14 @@ public partial class DebugViewModel : MyBaseViewModel
             GameItemCategories.Add(category);
         }
     }
+
+    private void PipeServer_HintStarted()
+    {
+        App.Current.Dispatcher.Invoke(() =>
+        {            
+            LogText += "Hint started!" + Environment.NewLine;
+        });
+    }
+
 }
 

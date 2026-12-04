@@ -24,8 +24,8 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <Version>1.0.1</Version>
-    <AssemblyVersion>1.0.1</AssemblyVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0</AssemblyVersion>
  </PropertyGroup>
 
 	
@@ -75,17 +75,24 @@
     <None Remove="Images\ocean-header.png" />
     <None Remove="Images\ocean-header.dark.png" />
     <None Remove="Images\sekiro_logo.png" />
+    <None Remove="LICENSE.TXT" />
     <None Remove="presets\10%25 Boss Replacement.txt" />
     <None Remove="presets\Ashina Zoo.txt" />
     <None Remove="presets\Better Nightmare Mode.txt" />
     <None Remove="presets\Nightmare Mode.txt" />
     <None Remove="presets\No Demon of Hatred.txt" />
     <None Remove="presets\Oops All.txt" />
+    <None Remove="presets\README.txt" />
+    <None Remove="presets\Template.txt" />
     <None Remove="SekiroData\items.json" />
+    <None Remove="THIRD-PARTY-NOTICES.TXT" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="apclient.ico" />
+    <Content Include="LICENSE.TXT">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="presets\10% Boss Replacement.txt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
@@ -102,6 +109,15 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="presets\Oops All.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="presets\README.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="presets\Template.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="THIRD-PARTY-NOTICES.TXT">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

@@ -1,4 +1,6 @@
-﻿using System;
+﻿using InjustUILibrary.Validation;
+using SekiroAPClient.Classes;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -25,7 +27,6 @@ namespace InjustUILibrary.Controls
         {
             InitializeComponent();
         }
-
 
         public bool IsChecked
         {

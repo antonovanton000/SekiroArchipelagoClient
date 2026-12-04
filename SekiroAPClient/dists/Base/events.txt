@@ -68,6 +68,13 @@ ItemTalks:
     Machine: 1000; x49; x50; x57
     EventFlag: 9308
     Replace: 8411
+  - Type: incense
+    Machine: 1000; x49
+- ID: 111111
+  Comment: Guard the incense burner interaction itself behind Aromatic Branch.
+  ItemTemplate:
+  - Type: incenseprompt
+    Machine: x11
 - ID: 111240
   Comment: Prevent Isshin softlock by allowing dialogue until invasion, rather than until mortal blade
   ItemTemplate:

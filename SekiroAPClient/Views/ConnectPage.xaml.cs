@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using SekiroAPClient.ViewModels;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,5 +15,13 @@ public partial class ConnectPage : Page
     {
         InitializeComponent();
    
-    }   
+    }
+
+    private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (this.DataContext is ConnectViewModel vm)
+        {
+            vm.SaveSettings();
+        }
+    }
 }
